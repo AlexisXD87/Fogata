@@ -1,4 +1,4 @@
-/* La pantalla como fogata · Motor compartido (Supabase Auth Google + Realtime + Presence + Storage + QR real + PWA) */
+/* La pantalla como fogata — Motor compartido (Auth Google, Rol Docente/Estudiante, Realtime, Storage, QR y PWA) */
 (function () {
   'use strict';
 
@@ -18,13 +18,58 @@
     });
   }
 
-  // Constantes pedagógicas (lenguaje claro y directo)
+  // Constantes pedagógicas (lenguaje claro, sin clichés)
   const MOMENTS = [
-    { v: 'Inicio', n: 'Encendido', a: 'Platicamos ideas iniciales', c: '#F2C230' },
-    { v: 'Aportar', n: 'Alimentar la fogata', a: 'Escanea el QR y manda tu idea o foto', c: '#E07B22' },
-    { v: 'Dialogar', n: 'La fogata', a: 'Vemos las evidencias y platicamos', c: '#C8472B' },
-    { v: 'Síntesis', n: 'Resplandor', a: 'Resumimos juntos lo aprendido', c: '#A32A2F' },
-    { v: 'Cierre', n: 'Reflexión final', a: 'Responde tu cierre en el celular', c: '#7B6F66' }
+    {
+      v: 'Inicio',
+      n: 'Encendido',
+      a: 'Platicamos ideas iniciales',
+      d: 'El grupo revisa la pregunta central en voz alta y activa conocimientos previos antes de abrir los teléfonos.',
+      t: 'Presenta la pregunta y marca el tiempo del primer bloque.',
+      s: 'Escuchan, comparten primeras intuiciones y aclaran la consigna.',
+      dur: 10,
+      c: '#F2C230'
+    },
+    {
+      v: 'Aportar',
+      n: 'Alimentar la fogata',
+      a: 'Escanea el QR y manda tu idea o foto',
+      d: 'Cada estudiante escanea el código o teclea la sala para enviar una aportación, un contraste, un enlace o una foto de su trabajo.',
+      t: 'Revisa los envíos desde su panel y aprueba los que pasan a la pantalla.',
+      s: 'Envían evidencias breves desde el celular indicando de dónde salieron.',
+      dur: 15,
+      c: '#E07B22'
+    },
+    {
+      v: 'Dialogar',
+      n: 'La fogata',
+      a: 'Vemos las evidencias y platicamos',
+      d: 'Se pausa la recepción en celulares para que la atención regrese a la pantalla central y al diálogo cara a cara por turnos.',
+      t: 'Activa la pausa, enfoca una tarjeta a la vez y lleva el reloj de turnos.',
+      s: 'Guardan el celular, comparan evidencias en pantalla y conversan en grupo.',
+      dur: 30,
+      c: '#C8472B'
+    },
+    {
+      v: 'Síntesis',
+      n: 'Resplandor',
+      a: 'Resumimos juntos lo aprendido',
+      d: 'El grupo organiza lo discutido en cuatro bloques visibles para todos: ideas clave, evidencias, desacuerdos y nuevas dudas.',
+      t: 'Escribe la síntesis en vivo para que aparezca de inmediato en el proyector.',
+      s: 'Proponen qué ideas permanecen, qué evidencias las respaldan y qué falta investigar.',
+      dur: 10,
+      c: '#A32A2F'
+    },
+    {
+      v: 'Cierre',
+      n: 'Reflexión final',
+      a: 'Responde tu cierre en el celular',
+      d: 'En los últimos minutos cada estudiante responde tres preguntas breves de salida para registrar lo aprendido y sus dudas.',
+      t: 'Descarga el resumen completo de la sesión con aportaciones y reflexiones.',
+      s: 'Envían su reflexión final individual desde el teléfono.',
+      dur: 5,
+      c: '#6E645B'
+    }
   ];
 
   const SYNTHESIS_FIELDS = [
@@ -56,15 +101,44 @@
       el = document.createElement('div');
       el.id = 'toast';
       el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
       document.body.appendChild(el);
     }
     el.textContent = msg;
     el.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('on'), 3200);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 3400);
   }
 
-  // Identificador de dispositivo local (para "Mis envíos") y alias del estudiante
+  // Gestión de rol (Docente vs Estudiante) y sala activa
+  const ROLE_KEY = 'fogata-role-v4';
+  const ROOM_KEY = 'fogata-last-room-v4';
+  let currentUser = null;
+  let currentNavActive = '';
+
+  function getRole() {
+    try { return localStorage.getItem(ROLE_KEY) === 'teacher' ? 'teacher' : 'student'; } catch { return 'student'; }
+  }
+  function setRole(role) {
+    try {
+      if (role === 'teacher') localStorage.setItem(ROLE_KEY, 'teacher');
+      else localStorage.removeItem(ROLE_KEY);
+    } catch {}
+  }
+  function getLastRoom() {
+    try { return localStorage.getItem(ROOM_KEY) || ''; } catch { return ''; }
+  }
+  function setLastRoom(code) {
+    try {
+      if (code) localStorage.setItem(ROOM_KEY, code);
+      else localStorage.removeItem(ROOM_KEY);
+    } catch {}
+  }
+  function isTeacher(user = currentUser) {
+    return Boolean(user) || getRole() === 'teacher';
+  }
+
+  // Identificador de dispositivo local y alias del estudiante
   function getDeviceId() {
     const K = 'fogata-dev-v3';
     try {
@@ -86,30 +160,27 @@
     try { localStorage.setItem('fogata-alias-v3', v); } catch {}
   }
 
-  // Código de sala de 5 dígitos (fácil de teclear en celular)
+  // Código de sala de 5 dígitos
   function randomCode() {
     return String(Math.floor(10000 + Math.random() * 90000));
   }
 
   function getRoomCodeFromUrl() {
     const p = new URLSearchParams(window.location.search);
-    const raw = (p.get('s') || p.get('code') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return raw;
+    return (p.get('s') || p.get('code') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
   function studentUrl(code) {
     return `${window.location.origin}/estudiante.html?s=${encodeURIComponent(code)}`;
   }
-
   function screenUrl(code) {
     return `${window.location.origin}/pantalla.html?s=${encodeURIComponent(code)}`;
   }
-
   function teacherUrl(code) {
     return `${window.location.origin}/docente.html?s=${encodeURIComponent(code)}`;
   }
 
-  // Generador de QR REAL escaneable (ISO/IEC 18004 vía qrcode-generator)
+  // Generador de QR escaneable
   function qrSvg(text) {
     try {
       const qr = window.qrcode(0, 'M');
@@ -122,7 +193,7 @@
     }
   }
 
-  // Detectar enlaces automáticamente dentro de texto
+  // Detectar enlaces automáticamente
   function extractUrl(text) {
     if (!text) return '';
     const m = String(text).match(/(https?:\/\/[^\s]+|www\.[^\s]+)/i);
@@ -152,7 +223,7 @@
     return 'Idea';
   }
 
-  // Compresión de imágenes en cliente (soporta iPhone HEIC/JPEG grandes y Android)
+  // Compresión de imágenes en cliente
   async function compressImage(file, maxSide = 1400, quality = 0.82) {
     try {
       const bmp = await createImageBitmap(file);
@@ -175,7 +246,6 @@
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
       if (blob && blob.size > 0) return { blob, ext: 'jpg', type: 'image/jpeg' };
     } catch {
-      // Fallback para Safari antiguo con Image()
       try {
         const dataUrl = await new Promise((res, rej) => {
           const r = new FileReader();
@@ -205,9 +275,7 @@
         canvas.getContext('2d').drawImage(img, 0, 0, width, height);
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
         if (blob && blob.size > 0) return { blob, ext: 'jpg', type: 'image/jpeg' };
-      } catch {
-        // Si todo falla, subir archivo original
-      }
+      } catch {}
     }
     const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
     return { blob: file, ext, type: file.type || 'image/jpeg' };
@@ -242,10 +310,13 @@
   // Auth Google
   async function getUser() {
     const { data } = await sb.auth.getUser();
-    return data?.user || null;
+    currentUser = data?.user || null;
+    if (currentUser) setRole('teacher');
+    return currentUser;
   }
 
   async function signInWithGoogle(redirectPath = '/preparar.html') {
+    setRole('teacher');
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -257,7 +328,11 @@
   }
 
   async function signOut() {
-    await sb.auth.signOut();
+    try { await sb.auth.signOut(); } catch {}
+    currentUser = null;
+    setRole('student');
+    setLastRoom('');
+    if (currentNavActive) drawHeader();
   }
 
   // Operaciones de sesión
@@ -304,13 +379,16 @@
         is_demo: !!isDemo
       };
       const { data, error } = await sb.from('sessions').insert(payload).select().single();
-      if (!error) return data;
+      if (!error) {
+        setLastRoom(data.code);
+        return data;
+      }
       if (error.code !== '23505') throw error;
     }
     throw new Error('No se pudo generar un código único. Intenta de nuevo.');
   }
 
-  // Suscripción en tiempo real + Presence (con reconexión automática para iPhone/Android)
+  // Suscripción en tiempo real + Presence
   function subscribeRoom(session, role, handlers) {
     let channel = null;
 
@@ -356,7 +434,6 @@
 
     connect();
 
-    // iOS Safari pausa WebSockets al cambiar de app (cámara/Google); refrescar al volver
     const onResume = () => {
       if (!document.hidden && handlers.onResume) {
         handlers.onResume();
@@ -374,7 +451,7 @@
     };
   }
 
-  // Símbolos SVG compartidos (inyectados una sola vez en cada página)
+  // Sprite SVG compartido
   const SVG_SPRITE = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -386,7 +463,6 @@
 <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
 <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
-<symbol id="i-laptop" viewBox="0 0 24 24"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.3 2.5a1 1 0 0 1-.9 1.5H3.6a1 1 0 0 1-.9-1.5L4 16"/></symbol>
 <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
 <symbol id="i-screen" viewBox="0 0 24 24"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></symbol>
 <symbol id="i-chats" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
@@ -394,9 +470,7 @@
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
 <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
 <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
-<symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
 <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
-<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
 <symbol id="i-landmark" viewBox="0 0 24 24"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z"/></symbol>
 <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.1-6C9.5 14.5 12 13 13 12"/></symbol>
@@ -405,7 +479,6 @@
 <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7.4 18.6a2 2 0 0 1-.9.5l-2.9.8a.5.5 0 0 1-.6-.6l.8-2.9a2 2 0 0 1 .5-.9z"/></symbol>
 <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
 <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
-<symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
 <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"/></symbol>
@@ -414,6 +487,7 @@
 <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4zM22 2 11 13"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.7 8.9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></symbol>
 <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
 </defs></svg>`;
@@ -424,33 +498,252 @@
     }
   }
 
-  function renderHeader(active) {
+  function googleIconSvg() {
+    return `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.5l6.2 5.2C41.1 35.4 44 30.2 44 24c0-1.2-.1-2.4-.4-3.5z"/></svg>`;
+  }
+
+  // Modal nativo <dialog> de Iniciar sesión con selección explícita de rol
+  function ensureAuthDialog() {
+    let dlg = $('#auth-role-dlg');
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog');
+    dlg.id = 'auth-role-dlg';
+    dlg.setAttribute('aria-labelledby', 'auth-dlg-title');
+    dlg.innerHTML = `<div class="dlg-left" id="auth-dlg-body"></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    return dlg;
+  }
+
+  function openLoginModal(initialRole = '') {
+    const dlg = ensureAuthDialog();
+    const body = $('#auth-dlg-body', dlg);
+    let chosen = initialRole;
+
+    function paint() {
+      body.innerHTML = `
+        <div class="dlg-head">
+          <h2 id="auth-dlg-title">Iniciar sesión</h2>
+          <button type="button" class="btn sm ghost" id="auth-close" aria-label="Cerrar">${ic('x')}</button>
+        </div>
+        <p class="muted" style="font-size:var(--text-sm)">Elige cómo entras para adaptar la navegación y tus herramientas.</p>
+
+        <div class="role-grid" role="group" aria-label="Tipo de acceso">
+          <button type="button" class="role-opt" data-pick="student" aria-pressed="${chosen === 'student'}">
+            ${ic('phone')}
+            <b>Soy estudiante</b>
+            <span>Entras directo con el código de sala, sin crear cuenta.</span>
+          </button>
+          <button type="button" class="role-opt" data-pick="teacher" aria-pressed="${chosen === 'teacher'}">
+            ${ic('sliders')}
+            <b>Soy docente</b>
+            <span>Accedes a la vista docente completa para crear y moderar fogatas.</span>
+          </button>
+        </div>
+
+        ${chosen === 'student' ? `
+          <form class="role-panel" id="f-modal-stu" autocomplete="off">
+            <label class="f" for="modal-room-code">Código de sala</label>
+            <input id="modal-room-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" required>
+            <button class="btn pri full" type="submit">Entrar a la sala ${ic('arrow')}</button>
+          </form>
+        ` : ''}
+
+        ${chosen === 'teacher' ? `
+          <div class="role-panel">
+            <p style="font-size:var(--text-sm);color:var(--ink)">Al entrar como docente se activa tu espacio para crear fogatas, moderar envíos y proyectar en pantalla.</p>
+            <button type="button" class="btn google full" id="m-btn-google">${googleIconSvg()} Continuar con Google</button>
+            <div class="auth-divider">o prueba inmediata</div>
+            <button type="button" class="btn pri full" id="m-btn-quick">${ic('flame')} Entrar a la vista docente</button>
+          </div>
+        ` : ''}
+      `;
+
+      $('#auth-close', body).onclick = () => dlg.close();
+
+      $$('[data-pick]', body).forEach((btn) => {
+        btn.onclick = () => {
+          chosen = btn.dataset.pick;
+          paint();
+          if (chosen === 'student') $('#modal-room-code', body)?.focus();
+        };
+      });
+
+      $('#f-modal-stu', body)?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const code = $('#modal-room-code', body).value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!code) { toast('Escribe el código de sala'); return; }
+        setRole('student');
+        dlg.close();
+        window.location.href = `/estudiante.html?s=${encodeURIComponent(code)}`;
+      });
+
+      $('#m-btn-google', body)?.addEventListener('click', async () => {
+        try {
+          await signInWithGoogle('/preparar.html');
+        } catch {
+          toast('Google no está disponible en este momento. Usa el acceso rápido docente.');
+        }
+      });
+
+      $('#m-btn-quick', body)?.addEventListener('click', () => {
+        setRole('teacher');
+        dlg.close();
+        window.location.href = '/preparar.html';
+      });
+    }
+
+    paint();
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // Barra superior dinámica según rol (Estudiante/Visitante vs Docente completo)
+  function drawHeader() {
     const slot = $('#app-header');
     if (!slot) return;
-    const links = [
-      ['inicio', '/index.html', 'Inicio', 'home'],
-      ['preparar', '/preparar.html', 'Docente', 'sliders'],
-      ['estudiante', '/estudiante.html', 'Entrar', 'phone'],
-      ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield']
-    ];
-    slot.innerHTML = `<div class="stripe"></div>
-<header class="top"><div class="top-in">
-  <a class="brand" href="/index.html"><span class="logo"></span><span><b>La pantalla como fogata</b><small>ENS «Profr. José E. Medrano R.»</small></span></a>
-  <nav class="nav" aria-label="Navegación">${links.map(([k, href, lbl, icon]) => `<a href="${href}" class="${k === active ? 'active' : ''}">${ic(icon)}<span>${lbl}</span></a>`).join('')}</nav>
-</div></header>`;
+
+    const teacherMode = isTeacher(currentUser);
+    const lastRoom = getLastRoom();
+
+    let links;
+    if (teacherMode) {
+      links = [
+        ['preparar', '/preparar.html', 'Mis fogatas'],
+        ...(lastRoom ? [['docente', `/docente.html?s=${encodeURIComponent(lastRoom)}`, `Sala ${lastRoom}`]] : []),
+        ['pantalla', lastRoom ? `/pantalla.html?s=${encodeURIComponent(lastRoom)}` : '/pantalla.html', 'Proyector'],
+        ['acuerdos', '/acuerdos.html', 'Acuerdos']
+      ];
+    } else {
+      links = [
+        ['inicio', '/index.html', 'Inicio'],
+        ['estudiante', '/estudiante.html', 'Participar'],
+        ['acuerdos', '/acuerdos.html', 'Acuerdos']
+      ];
+    }
+
+    const displayName = currentUser
+      ? (currentUser.user_metadata?.full_name || currentUser.email || 'Docente')
+      : 'Docente';
+    const avatar = currentUser?.user_metadata?.avatar_url;
+    const initials = displayName.trim().slice(0, 2).toUpperCase();
+
+    const authHtml = teacherMode
+      ? `<div class="nav-auth">
+          <div class="teacher-chip" title="${esc(displayName)}">
+            <span class="av-sm">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials)}</span>
+            <span>${esc(displayName)}</span>
+          </div>
+          <button type="button" class="btn sm ghost" id="nav-signout" title="Cerrar vista docente">${ic('logout')} Salir</button>
+        </div>`
+      : `<div class="nav-auth">
+          <button type="button" class="btn sm pri" id="nav-signin">Iniciar sesión</button>
+        </div>`;
+
+    const brandHref = teacherMode ? '/preparar.html' : '/index.html';
+
+    slot.innerHTML = `<a class="skip-link" href="#main-content">Ir al contenido principal</a>
+<div class="stripe"></div>
+<header class="top ${teacherMode ? 'is-teacher' : ''}" id="site-header">
+  <div class="top-in">
+    <a class="brand" href="${brandHref}">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="brand-txt">
+        <b>La pantalla como fogata</b>
+        <small>ENS «Profr. José E. Medrano R.»</small>
+      </span>
+    </a>
+    <nav class="nav" aria-label="Navegación principal">
+      ${links.map(([k, href, lbl]) => `<a href="${href}"${k === currentNavActive ? ' aria-current="page"' : ''}>${esc(lbl)}</a>`).join('')}
+    </nav>
+    ${authHtml}
+  </div>
+</header>`;
+
+    $('#nav-signin', slot)?.addEventListener('click', () => openLoginModal(''));
+    $('#nav-signout', slot)?.addEventListener('click', async () => {
+      await signOut();
+      window.location.href = '/index.html';
+    });
+
+    const mainEl = $('main');
+    if (mainEl && !mainEl.id) mainEl.id = 'main-content';
+  }
+
+  let headerScrollBound = false;
+  let authSyncBound = false;
+
+  function renderHeader(active) {
+    currentNavActive = active;
+    drawHeader();
+
+    if (!headerScrollBound) {
+      headerScrollBound = true;
+      window.addEventListener('scroll', () => {
+        $('#site-header')?.classList.toggle('scrolled', window.scrollY > 8);
+      }, { passive: true });
+    }
+
+    if (!authSyncBound) {
+      authSyncBound = true;
+      sb.auth.getSession().then(({ data }) => {
+        const u = data?.session?.user || null;
+        if (u && (!currentUser || currentUser.id !== u.id)) {
+          currentUser = u;
+          setRole('teacher');
+          drawHeader();
+        }
+      }).catch(() => {});
+
+      sb.auth.onAuthStateChange((_event, session) => {
+        const u = session?.user || null;
+        const changed = (currentUser?.id || null) !== (u?.id || null);
+        currentUser = u;
+        if (u) setRole('teacher');
+        if (changed) drawHeader();
+      });
+    }
   }
 
   function renderFooter() {
     const slot = $('#app-footer');
     if (!slot) return;
-    slot.innerHTML = `<footer class="foot"><div class="wrap"><span class="logo"></span>
-<p><b>La pantalla como fogata</b> · INNOVA ENSECH 2026.<br>
-Luisa Fernanda Mendoza Armendáriz y Aldo Cabrera Corral · Escuela Normal Superior «Profr. José E. Medrano R.», Chihuahua.<br>
-Uso pedagógico programado conforme al Acuerdo SEP 09/09/26.</p></div></footer>`;
+    slot.innerHTML = `<footer class="foot">
+  <div class="wrap">
+    <div class="foot-id">
+      <span class="logo" aria-hidden="true"></span>
+      <div class="foot-txt">
+        <b>La pantalla como fogata — INNOVA ENSECH 2026</b>
+        <span>Luisa Fernanda Mendoza Armendáriz y Aldo Cabrera Corral</span>
+        <span>Escuela Normal Superior «Profr. José E. Medrano R.», Chihuahua. Uso pedagógico conforme al Acuerdo SEP 09/09/26.</span>
+      </div>
+    </div>
+    <div class="foot-links">
+      <a href="/index.html">Inicio</a>
+      <a href="/estudiante.html">Participar</a>
+      <a href="/acuerdos.html">Acuerdos</a>
+    </div>
+  </div>
+</footer>`;
   }
 
-  function googleIconSvg() {
-    return `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.5l6.2 5.2C41.1 35.4 44 30.2 44 24c0-1.2-.1-2.4-.4-3.5z"/></svg>`;
+  // Revelado progresivo suave respetando prefers-reduced-motion
+  function initReveal() {
+    const els = $$('[data-reveal]');
+    if (!els.length) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !('IntersectionObserver' in window)) {
+      els.forEach((el) => el.classList.add('in'));
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    els.forEach((el) => io.observe(el));
   }
 
   window.Fogata = {
@@ -463,6 +756,11 @@ Uso pedagógico programado conforme al Acuerdo SEP 09/09/26.</p></div></footer>`
     esc,
     ic,
     toast,
+    getRole,
+    setRole,
+    isTeacher,
+    getLastRoom,
+    setLastRoom,
     getDeviceId,
     getAlias,
     setAlias,
@@ -480,6 +778,7 @@ Uso pedagógico programado conforme al Acuerdo SEP 09/09/26.</p></div></footer>`
     getUser,
     signInWithGoogle,
     signOut,
+    openLoginModal,
     fetchSessionByCode,
     fetchRoomData,
     createSession,
@@ -487,6 +786,7 @@ Uso pedagógico programado conforme al Acuerdo SEP 09/09/26.</p></div></footer>`
     injectSprite,
     renderHeader,
     renderFooter,
+    initReveal,
     googleIconSvg
   };
 })();

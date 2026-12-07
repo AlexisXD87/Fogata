@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Participar · La pantalla como fogata</title>
+  <title>Participar — La pantalla como fogata</title>
   <meta name="theme-color" content="#A32A2F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,11 +13,30 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body class="student-page">
+  <a class="skip-link" href="#st-root">Ir al formulario</a>
   <div class="stripe"></div>
   <main class="st-shell" id="st-root">
     <div class="empty" style="margin-top:40px">Cargando...</div>
   </main>
-  <div id="toast" role="status"></div>
+
+  <dialog id="name-dlg" aria-labelledby="name-dlg-title">
+    <form class="dlg-left" id="f-chname">
+      <div class="dlg-head">
+        <h2 id="name-dlg-title">Cambiar nombre</h2>
+        <button type="button" class="btn sm ghost" id="name-x" aria-label="Cerrar"></button>
+      </div>
+      <div class="fld" style="margin:0">
+        <label class="f" for="edit-alias">Tu nombre o iniciales</label>
+        <input id="edit-alias" type="text" maxlength="20" required>
+      </div>
+      <div class="acts" style="justify-content:flex-end">
+        <button type="button" class="btn" id="name-cancel">Cancelar</button>
+        <button type="submit" class="btn pri">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/vendor/supabase.min.js"></script>
   <script src="/js/vendor/qrcode.min.js"></script>
@@ -29,13 +48,15 @@
       F.injectSprite();
 
       const root = F.$('#st-root');
+      const nameDlg = F.$('#name-dlg');
+      F.$('#name-x').innerHTML = F.ic('x');
+
       const devId = F.getDeviceId();
       let code = F.getRoomCodeFromUrl();
       let session = null;
       let items = [];
       let tickets = [];
 
-      // Estado del formulario ultra simple
       let kind = 'Aportación';
       let draftText = '';
       let draftSource = '';
@@ -49,12 +70,13 @@
         root.innerHTML = `
           <div style="margin:auto 0;padding:20px 0">
             <form class="card pad" id="f-code" style="display:grid;gap:14px;text-align:center">
-              <span class="logo" style="height:64px;margin:0 auto"></span>
+              <span class="logo" style="height:60px;margin:0 auto" aria-hidden="true"></span>
               <h1>Entrar a la fogata</h1>
-              <p class="muted">Escribe el código que ves en la pantalla</p>
+              <p class="muted">Escribe el código que aparece en la pantalla del salón.</p>
+              <label class="f" for="in-code" style="text-align:left;margin-bottom:-6px">Código de sala</label>
               <input id="in-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" value="${F.esc(code)}"
-                style="text-align:center;font-size:1.6rem;font-weight:800;letter-spacing:.2em" required>
-              ${errorMsg ? `<p style="color:var(--red);font-weight:600;font-size:.9rem">${F.esc(errorMsg)}</p>` : ''}
+                style="text-align:center;font-size:1.55rem;font-weight:700;letter-spacing:.2em" required>
+              ${errorMsg ? `<p role="alert" style="color:var(--red);font-weight:600;font-size:var(--text-sm)">${F.esc(errorMsg)}</p>` : ''}
               <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
               <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
             </form>
@@ -72,7 +94,7 @@
         const mine = items.filter((i) => i.device_id === devId).slice(-5).reverse();
         if (!mine.length) return '';
         return `<section class="mine">
-          <h3>Mis envíos</h3>
+          <h2>Mis envíos</h2>
           ${mine.map((i) => `
             <div class="row-ok">
               ${i.image_url ? `<img class="mini-img" src="${F.esc(i.image_url)}" alt="">` : ''}
@@ -93,7 +115,6 @@
         if (!session) return;
         const active = document.activeElement;
         if (preserveInput && active && root.contains(active) && /TEXTAREA|INPUT/.test(active.tagName)) {
-          // Solo actualizar bloque de "Mis envíos" sin quitar el teclado del celular
           const mineEl = F.$('.mine');
           const html = myItemsList();
           if (mineEl && html) mineEl.outerHTML = html;
@@ -103,33 +124,40 @@
         const alias = F.getAlias();
         const header = `
           <div class="st-head">
-            <span class="logo"></span>
+            <a href="/index.html" aria-label="Inicio"><span class="logo" aria-hidden="true"></span></a>
             <div class="st-title">
               <b>La pantalla como fogata</b>
-              <small>Sala ${F.esc(session.code)}${alias ? ' · ' + F.esc(alias) : ''}</small>
+              <div class="st-meta">
+                <span>Sala ${F.esc(session.code)}</span>
+                ${alias ? `<span>${F.esc(alias)}</span>` : ''}
+              </div>
             </div>
-            ${alias ? `<button class="btn ghost sm" id="b-chname" title="Cambiar nombre">${F.ic('user')}</button>` : ''}
+            ${alias ? `<button type="button" class="btn ghost sm" id="b-chname" aria-label="Cambiar nombre" title="Cambiar nombre">${F.ic('user')}</button>` : ''}
           </div>`;
 
-        // 1. Si el docente activó pausa
+        // 1. Pausa activa
         if (session.paused) {
           root.innerHTML = `${header}
-            <div class="st-pause">
+            <div class="st-pause" role="status">
               ${F.ic('chats')}
-              <h2>¡A platicar!</h2>
-              <p>Guarda tu celular y participa con tu voz.</p>
+              <h1>Momento de platicar</h1>
+              <p>Guarda tu celular y participa en voz alta con el grupo.</p>
             </div>`;
           bindCommon();
           return;
         }
 
-        // 2. Pedir solo el nombre la primera vez
+        // 2. Pedir nombre la primera vez
         if (!alias) {
           root.innerHTML = `${header}
-            <div class="st-q"><span class="eyebrow">Pregunta</span><p>${F.esc(session.question)}</p></div>
+            <div class="st-q">
+              <span class="st-q-lbl">Pregunta de la sala</span>
+              <h1>${F.esc(session.question)}</h1>
+            </div>
             <form class="card pad" id="f-name" style="display:grid;gap:14px">
               <h2>¿Cómo te llamas?</h2>
-              <input id="in-name" type="text" maxlength="20" placeholder="Tu nombre o iniciales" autocomplete="given-name" required>
+              <label class="f" for="in-name">Nombre o iniciales para firmar tus envíos</label>
+              <input id="in-name" type="text" maxlength="20" placeholder="Ej. Sofía M." autocomplete="given-name" required>
               <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
             </form>`;
           F.$('#f-name').addEventListener('submit', (e) => {
@@ -142,22 +170,25 @@
           return;
         }
 
-        // 3. Momento 5: Cierre / Reflexión súper corta
+        // 3. Momento 5: Reflexión final
         if (session.phase === 4) {
           const already = tickets.some((t) => t.device_id === devId);
           if (already) {
             root.innerHTML = `${header}
               <div class="st-done">
                 <div class="ck">${F.ic('check')}</div>
-                <h2>¡Gracias, ${F.esc(alias)}!</h2>
-                <p class="muted">Tu reflexión ya llegó a la fogata.</p>
+                <h1>Gracias, ${F.esc(alias)}</h1>
+                <p class="muted">Tu reflexión ya quedó registrada en la sesión.</p>
               </div>
               ${myItemsList()}`;
             bindCommon();
             return;
           }
           root.innerHTML = `${header}
-            <div class="st-q"><span class="eyebrow">Cierre</span><p>${F.esc(session.question)}</p></div>
+            <div class="st-q">
+              <span class="st-q-lbl">Cierre de la sesión</span>
+              <h1>${F.esc(session.question)}</h1>
+            </div>
             <form class="st-composer" id="f-tk">
               <div class="fld" style="margin:0">
                 <label class="f" for="tk-1">¿Qué aprendiste hoy?</label>
@@ -204,14 +235,14 @@
           return;
         }
 
-        // 4. Pantalla de confirmación tras enviar
+        // 4. Confirmación tras enviar
         if (sentJustNow) {
           root.innerHTML = `${header}
             <div class="st-done">
               <div class="ck">${F.ic('check')}</div>
-              <h2>¡Enviado!</h2>
-              <p class="muted">Tu docente lo revisará para ponerlo en pantalla.</p>
-              <button class="btn pri lg full" id="b-again">${F.ic('plus')} Enviar otra idea o foto</button>
+              <h1>Envío recibido</h1>
+              <p class="muted">En cuanto se revise podrá aparecer en la pantalla del salón.</p>
+              <button type="button" class="btn pri lg full" id="b-again">${F.ic('plus')} Enviar otra idea o foto</button>
             </div>
             ${myItemsList()}`;
           bindCommon();
@@ -219,22 +250,26 @@
           return;
         }
 
-        // 5. Pantalla principal ULTRA SIMPLE (1 solo formulario: idea/enlace + foto)
+        // 5. Formulario principal
         root.innerHTML = `${header}
-          <div class="st-q"><span class="eyebrow">Pregunta</span><p>${F.esc(session.question)}</p></div>
+          <div class="st-q">
+            <span class="st-q-lbl">Pregunta de la sala</span>
+            <h1>${F.esc(session.question)}</h1>
+          </div>
 
-          <div class="kind-row">
-            <button type="button" class="kind-btn ap" data-kind="Aportación" aria-pressed="${kind === 'Aportación'}">${F.ic('plus')}Aportar</button>
-            <button type="button" class="kind-btn co" data-kind="Contraste" aria-pressed="${kind === 'Contraste'}">${F.ic('swap')}Otra opinión</button>
+          <div class="kind-row" role="group" aria-label="Tipo de envío">
+            <button type="button" class="kind-btn ap" data-kind="Aportación" aria-pressed="${kind === 'Aportación'}">${F.ic('plus')} Aportar</button>
+            <button type="button" class="kind-btn co" data-kind="Contraste" aria-pressed="${kind === 'Contraste'}">${F.ic('swap')} Otra opinión</button>
           </div>
 
           <form class="st-composer" id="f-send">
+            <label class="f" for="in-txt" style="margin-bottom:-4px">Tu idea o enlace</label>
             <textarea id="in-txt" maxlength="500" placeholder="Escribe tu idea o pega un enlace...">${F.esc(draftText)}</textarea>
 
             ${session.allow_images !== false ? `
               ${photoPreview ? `
                 <div class="photo-prev">
-                  <img src="${photoPreview}" alt="Vista previa">
+                  <img src="${photoPreview}" alt="Vista previa de tu foto">
                   <button type="button" class="rm-photo" id="b-rm-photo" aria-label="Quitar foto">${F.ic('x')}</button>
                 </div>`
                 : `<label class="photo-btn" for="in-photo">${F.ic('camera')} Subir foto o imagen</label>`}
@@ -242,7 +277,7 @@
             ` : ''}
 
             ${showSource
-              ? `<input id="in-src" type="text" maxlength="160" placeholder="¿De dónde salió? (libro, página, foto mía...)" value="${F.esc(draftSource)}">`
+              ? `<div><label class="f" for="in-src">Fuente (opcional)</label><input id="in-src" type="text" maxlength="160" placeholder="Libro, página, foto de cuaderno..." value="${F.esc(draftSource)}"></div>`
               : `<button type="button" class="opt-toggle" id="b-opt">${F.ic('plus')} Agregar fuente (opcional)</button>`}
 
             <button class="btn pri lg full" type="submit" id="btn-submit" ${sending ? 'disabled' : ''}>
@@ -326,7 +361,6 @@
 
             if (error) throw error;
 
-            // Limpiar borrador
             draftText = '';
             draftSource = '';
             showSource = false;
@@ -349,13 +383,23 @@
 
       function bindCommon() {
         F.$('#b-chname')?.addEventListener('click', () => {
-          const nuevo = prompt('Tu nombre o iniciales:', F.getAlias());
-          if (nuevo && nuevo.trim()) {
-            F.setAlias(nuevo.trim().slice(0, 20));
-            render(false);
-          }
+          F.$('#edit-alias').value = F.getAlias();
+          nameDlg.showModal();
+          F.$('#edit-alias').focus();
         });
       }
+
+      F.$('#name-x').onclick = () => nameDlg.close();
+      F.$('#name-cancel').onclick = () => nameDlg.close();
+      nameDlg.addEventListener('click', (e) => { if (e.target === nameDlg) nameDlg.close(); });
+      F.$('#f-chname').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nuevo = F.$('#edit-alias').value.trim();
+        if (!nuevo) return;
+        F.setAlias(nuevo.slice(0, 20));
+        nameDlg.close();
+        render(false);
+      });
 
       async function reloadAll() {
         const s = await F.fetchSessionByCode(code);

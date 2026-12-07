@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>La pantalla como fogata · INNOVA ENSECH 2026</title>
+  <title>La pantalla como fogata — INNOVA ENSECH 2026</title>
   <meta name="theme-color" content="#A32A2F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,53 +14,65 @@
 </head>
 <body>
   <div id="app-header"></div>
-  <main>
+  <main id="main-content">
     <section class="hero">
       <div class="wrap">
         <div>
           <div class="inst">
-            <span class="logo" role="img" aria-label="Escudo ENSECH"></span>
-            <p><b>Escuela Normal Superior «Profr. José E. Medrano R.»</b>Chihuahua · INNOVA ENSECH 2026</p>
+            <span class="logo" role="img" aria-label="Escudo de la Escuela Normal Superior Profr. José E. Medrano R."></span>
+            <div class="inst-txt">
+              <b>Escuela Normal Superior «Profr. José E. Medrano R.»</b>
+              <span>Chihuahua, INNOVA ENSECH 2026</span>
+            </div>
           </div>
+
           <h1>La pantalla como fogata</h1>
-          <p class="lead">Manda tus ideas y fotos desde el celular. La pantalla las reúne. Todos platicamos.</p>
+          <p class="lead">Cada estudiante envía sus ideas, enlaces o fotos desde el celular. La pantalla del aula las reúne para que todo el grupo converse.</p>
 
           <form class="join-box" id="f-join" autocomplete="off">
-            <label for="room-code">¿Tienes código de sala?</label>
+            <label for="room-code">Entra a una sala con el código del pizarrón</label>
             <div class="join-row">
               <input id="room-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" required>
               <button class="btn gold" type="submit">Entrar</button>
             </div>
           </form>
 
-          <div class="cta">
-            <a class="btn pri lg" href="/preparar.html" id="btn-doc">Soy Docente</a>
-            <a class="btn line lg" href="/acuerdos.html">Acuerdos</a>
-          </div>
-
-          <div class="pills" id="hero-pills"></div>
+          <div class="hero-actions" id="hero-actions"></div>
+          <p class="hero-note">Los estudiantes participan sin crear cuenta y guardan el teléfono en cuanto comienza la charla grupal.</p>
         </div>
 
-        <div id="hero-diag"></div>
+        <div class="diag-card">
+          <div id="hero-diag"></div>
+          <p class="diag-caption" id="diag-caption" aria-live="polite">Pasa el cursor o toca cualquier elemento del círculo para ver su papel en clase.</p>
+        </div>
       </div>
     </section>
 
-    <section class="sec">
+    <section class="sec" data-reveal>
       <div class="wrap">
-        <h2>Así de fácil funciona</h2>
+        <div class="sec-head">
+          <h2>Cómo funciona en clase</h2>
+          <p class="sec-sub">Cuatro pasos cortos para pasar del teléfono individual a la conversación en grupo.</p>
+        </div>
         <div class="how" id="how-grid"></div>
       </div>
     </section>
 
-    <section class="sec alt">
+    <section class="sec alt" data-reveal>
       <div class="wrap">
-        <h2>Cinco momentos</h2>
-        <div class="moments" id="moments-grid"></div>
+        <div class="sec-head">
+          <h2>Cinco momentos de la sesión</h2>
+          <p class="sec-sub">Selecciona cada etapa para consultar cuánto dura y qué hace el grupo.</p>
+        </div>
+        <div class="moments-stage">
+          <div class="moments-tabs" id="moments-tabs" role="tablist" aria-label="Momentos de la fogata"></div>
+          <div id="moment-detail" role="tabpanel"></div>
+        </div>
       </div>
     </section>
   </main>
   <div id="app-footer"></div>
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/vendor/supabase.min.js"></script>
   <script src="/js/vendor/qrcode.min.js"></script>
@@ -73,55 +85,148 @@
       F.renderHeader('inicio');
       F.renderFooter();
 
-      F.$('#btn-doc').innerHTML = `${F.ic('sliders')}Soy Docente`;
-      F.$('#hero-pills').innerHTML = `
-        <span>${F.ic('shield')}Sin cuenta para alumnos</span>
-        <span>${F.ic('camera')}Ideas, enlaces y fotos</span>
-        <span>${F.ic('lock')}Celular solo cuando toca</span>`;
+      // Acciones del hero según el rol activo
+      function renderHeroActions() {
+        const box = F.$('#hero-actions');
+        if (F.isTeacher()) {
+          box.innerHTML = `
+            <a class="btn gold lg" href="/preparar.html">${F.ic('sliders')} Ir a mis fogatas</a>
+            <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
+        } else {
+          box.innerHTML = `
+            <button type="button" class="btn line lg" id="btn-hero-login">${F.ic('user')} Iniciar sesión</button>
+            <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
+          F.$('#btn-hero-login')?.addEventListener('click', () => F.openLoginModal(''));
+        }
+      }
+      renderHeroActions();
 
-      // Diagrama visual del círculo alrededor de la pantalla
-      const cx = 210, cy = 205, R = 150;
+      // Diagrama interactivo del círculo alrededor de la pantalla
+      const cx = 210, cy = 205, R = 148;
       let lines = '', nodes = '';
       for (let i = 0; i < 10; i++) {
         const a = (-90 + i * 36) * Math.PI / 180;
-        const x = cx + R * Math.cos(a), y = cy + R * Math.sin(a), t = i === 5;
-        lines += `<line class="flow" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${cx}" y2="${cy}" stroke="${t ? '#F2C230' : 'rgba(255,255,255,.55)'}" stroke-width="${t ? 2.4 : 1.6}" ${t ? 'style="animation-direction:reverse"' : ''}/>`;
-        nodes += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${t ? 17 : 12}" fill="${t ? '#F2C230' : '#fff'}"/>` +
-          (t ? '' : `<circle cx="${x.toFixed(1)}" cy="${(y - 2).toFixed(1)}" r="3.4" fill="#A32A2F"/><path d="M${(x - 6).toFixed(1)} ${(y + 6).toFixed(1)}a6 5 0 0 1 12 0z" fill="#A32A2F"/>`);
+        const x = cx + R * Math.cos(a), y = cy + R * Math.sin(a), isTeacherNode = i === 5;
+        lines += `<line class="flow" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${cx}" y2="${cy}" stroke="${isTeacherNode ? '#F2C230' : 'rgba(255,255,255,.5)'}" stroke-width="${isTeacherNode ? 2.4 : 1.5}" ${isTeacherNode ? 'style="animation-direction:reverse"' : ''}/>`;
+        nodes += `<g class="node-g" data-role-info="${isTeacherNode ? 'docente' : 'estudiantes'}" tabindex="0" role="button" aria-label="${isTeacherNode ? 'Rol docente' : 'Rol estudiantes'}">
+          <circle class="ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isTeacherNode ? 22 : 16}" fill="transparent" stroke="${isTeacherNode ? '#F2C230' : '#fff'}" stroke-opacity="0" stroke-width="2"/>
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isTeacherNode ? 16 : 11.5}" fill="${isTeacherNode ? '#F2C230' : '#fff'}"/>` +
+          (isTeacherNode
+            ? `<rect x="${(x - 6).toFixed(1)}" y="${(y - 5).toFixed(1)}" width="12" height="10" rx="2" fill="#6D151B"/>`
+            : `<circle cx="${x.toFixed(1)}" cy="${(y - 2).toFixed(1)}" r="3.2" fill="#A32A2F"/><path d="M${(x - 5.6).toFixed(1)} ${(y + 5.6).toFixed(1)}a5.6 4.8 0 0 1 11.2 0z" fill="#A32A2F"/>`) +
+          `</g>`;
       }
-      F.$('#hero-diag').innerHTML = `<svg class="diag" viewBox="0 0 420 430" role="img" aria-label="Estudiantes envían evidencias a la pantalla central">
-        <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 6"/>${lines}${nodes}
-        <rect x="138" y="158" width="144" height="94" rx="10" fill="#fff" stroke="#F2C230" stroke-width="3"/>
-        <rect x="150" y="170" width="84" height="8" rx="4" fill="#211B18"/>
-        <rect x="150" y="184" width="56" height="6" rx="3" fill="#B8AE9F"/>
-        <rect x="150" y="204" width="56" height="34" rx="5" fill="#FCEFD0" stroke="#E9B949"/>
-        <rect x="214" y="204" width="56" height="34" rx="5" fill="#DDEEF8" stroke="#5DB3DB"/>
-        <text x="210" y="285" text-anchor="middle">Pantalla central</text>
-        <text x="210" y="22" text-anchor="middle">Estudiantes</text>
-        <text x="210" y="420" text-anchor="middle">Docente</text>
+
+      F.$('#hero-diag').innerHTML = `<svg class="diag" viewBox="0 0 420 430" role="img" aria-label="Estudiantes y docente alrededor de la pantalla central">
+        <circle class="glow-ring" cx="${cx}" cy="${cy}" r="102" fill="rgba(242,194,48,.22)"/>
+        <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 7"/>
+        ${lines}
+        ${nodes}
+        <g class="node-g" data-role-info="pantalla" tabindex="0" role="button" aria-label="Pantalla central">
+          <rect x="136" y="156" width="148" height="96" rx="10" fill="#fff" stroke="#F2C230" stroke-width="3"/>
+          <rect x="148" y="168" width="84" height="8" rx="3" fill="#1F1916"/>
+          <rect x="148" y="182" width="56" height="6" rx="2" fill="#B8AE9F"/>
+          <rect x="148" y="202" width="58" height="36" rx="5" fill="#FCF2D9" stroke="#E6C26B"/>
+          <rect x="214" y="202" width="58" height="36" rx="5" fill="#E5F3FA" stroke="#7BC0E0"/>
+        </g>
+        <text x="210" y="284" text-anchor="middle">PANTALLA CENTRAL</text>
+        <text x="210" y="22" text-anchor="middle">ESTUDIANTES</text>
+        <text x="210" y="420" text-anchor="middle">DOCENTE</text>
       </svg>`;
 
+      const captions = {
+        estudiantes: 'Estudiantes: escanean el QR y mandan ideas, contrastes, enlaces o fotos sin abrir cuenta.',
+        pantalla: 'Pantalla central: proyecta solo las evidencias aprobadas, el reloj y la síntesis colectiva.',
+        docente: 'Docente: modera envíos en vivo, pausa celulares para conversar y guía los cinco momentos.'
+      };
+      const capEl = F.$('#diag-caption');
+      F.$$('[data-role-info]').forEach((el) => {
+        const show = () => { capEl.textContent = captions[el.dataset.roleInfo]; };
+        el.addEventListener('mouseenter', show);
+        el.addEventListener('focus', show);
+        el.addEventListener('click', show);
+      });
+
+      // Cuatro pasos
       const steps = [
-        ['1', 'sliders', 'Crea', 'Elige una pregunta en segundos.'],
-        ['2', 'screen', 'Proyecta', 'Muestra el QR en el pizarrón.'],
-        ['3', 'camera', 'Envían', 'Suben ideas, enlaces o fotos.'],
-        ['4', 'chats', 'Platican', 'Apruebas y conversan en grupo.']
+        ['1', 'sliders', 'Prepara la pregunta', 'El docente elige una plantilla o escribe la pregunta detonadora en pocos segundos.'],
+        ['2', 'screen', 'Proyecta la sala', 'El pizarrón muestra el código QR, el número de sala y el reloj del momento actual.'],
+        ['3', 'camera', 'Reúne evidencias', 'El grupo comparte ideas breves, enlaces o fotografías tomadas desde su cuaderno.'],
+        ['4', 'chats', 'Dialoga sin distracciones', 'Se pausan los teléfonos, se enfocan las tarjetas en pantalla y se construye la síntesis.']
       ];
-      F.$('#how-grid').innerHTML = steps.map(([n, icon, t, d]) =>
-        `<div class="card"><div class="n">${n}</div>${F.ic(icon, 'big')}<h3>${t}</h3><p>${d}</p></div>`
-      ).join('');
+      F.$('#how-grid').innerHTML = steps.map(([n, icon, t, d]) => `
+        <article class="step-card">
+          <div class="step-top">
+            <span class="n">${n}</span>
+            ${F.ic(icon)}
+          </div>
+          <h3>${t}</h3>
+          <p>${d}</p>
+        </article>`).join('');
 
-      const durs = [10, 15, 30, 10, 5];
-      F.$('#moments-grid').innerHTML = F.MOMENTS.map((m, i) =>
-        `<div class="card mo" style="--mc:${m.c}"><span class="num">Paso ${i + 1}</span><h3>${m.v}</h3><em>${m.n}</em><div class="min">${F.ic('clock')}${durs[i]} min</div></div>`
-      ).join('');
+      // Cinco momentos interactivos
+      let activeMoment = 0;
+      const tabsEl = F.$('#moments-tabs');
+      const detailEl = F.$('#moment-detail');
 
+      function renderMoments() {
+        tabsEl.innerHTML = F.MOMENTS.map((m, i) => `
+          <button type="button" class="mo-tab" role="tab" id="tab-m-${i}" aria-selected="${i === activeMoment}" aria-controls="moment-detail" data-mi="${i}" style="--mc:${m.c}">
+            <span class="mo-k"><span class="mo-dot"></span>Paso ${i + 1}</span>
+            <b>${m.v}</b>
+            <small>${m.dur} min</small>
+          </button>`).join('');
+
+        const cur = F.MOMENTS[activeMoment];
+        detailEl.setAttribute('aria-labelledby', `tab-m-${activeMoment}`);
+        detailEl.innerHTML = `
+          <div class="mo-panel">
+            <div>
+              <h3>${activeMoment + 1}. ${cur.v}</h3>
+              <div class="mo-sub">${cur.n} — ${cur.dur} minutos sugeridos</div>
+              <p>${cur.d}</p>
+            </div>
+            <div class="mo-meta">
+              <div class="mo-meta-item">
+                <span>Qué hace el docente</span>
+                <strong>${cur.t}</strong>
+              </div>
+              <div class="mo-meta-item">
+                <span>Qué hace el grupo</span>
+                <strong>${cur.s}</strong>
+              </div>
+            </div>
+          </div>`;
+
+        F.$$('[data-mi]', tabsEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeMoment = Number(btn.dataset.mi);
+            renderMoments();
+          });
+          btn.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight') {
+              activeMoment = (activeMoment + 1) % F.MOMENTS.length;
+              renderMoments();
+              F.$(`#tab-m-${activeMoment}`)?.focus();
+            } else if (e.key === 'ArrowLeft') {
+              activeMoment = (activeMoment - 1 + F.MOMENTS.length) % F.MOMENTS.length;
+              renderMoments();
+              F.$(`#tab-m-${activeMoment}`)?.focus();
+            }
+          });
+        });
+      }
+      renderMoments();
+
+      // Formulario de código de sala
       F.$('#f-join').addEventListener('submit', (e) => {
         e.preventDefault();
         const code = F.$('#room-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (!code) { F.toast('Escribe el código de sala'); return; }
         window.location.href = `/estudiante.html?s=${encodeURIComponent(code)}`;
       });
+
+      F.initReveal();
     })();
   </script>
 </body>

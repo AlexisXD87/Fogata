@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Pantalla central · La pantalla como fogata</title>
+  <title>Pantalla central — La pantalla como fogata</title>
   <meta name="theme-color" content="#A32A2F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,9 +13,10 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body class="screen-page">
-  <div id="scr-root"></div>
+  <main id="scr-root"></main>
   <dialog id="dlg"><div class="dlg" id="dlg-b"></div></dialog>
-  <div id="toast" role="status"></div>
+  <dialog id="focus-dlg" class="focus-dlg"><div class="dlg-focus" id="focus-b"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/vendor/supabase.min.js"></script>
   <script src="/js/vendor/qrcode.min.js"></script>
@@ -28,17 +29,20 @@
 
       const root = F.$('#scr-root');
       const dlg = F.$('#dlg');
+      const focusDlg = F.$('#focus-dlg');
       const code = F.getRoomCodeFromUrl();
 
       if (!code) {
         root.innerHTML = `
           <div class="prep-wrap">
             <form class="card auth-card" id="f-scr-code">
-              <span class="logo"></span>
+              <span class="logo" aria-hidden="true"></span>
               <h1>Pantalla central</h1>
-              <p class="muted">Escribe el código de la sala para proyectarla.</p>
-              <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" style="text-align:center;font-size:1.5rem;font-weight:800;letter-spacing:.18em" required>
+              <p class="muted">Escribe el código de la sala para proyectarla en el salón.</p>
+              <label class="f" for="s-code" style="text-align:left;margin-bottom:-6px">Código de sala</label>
+              <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" style="text-align:center;font-size:1.5rem;font-weight:700;letter-spacing:.18em" required>
               <button class="btn pri lg full" type="submit">Proyectar</button>
+              <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
             </form>
           </div>`;
         F.$('#f-scr-code').addEventListener('submit', (e) => {
@@ -56,7 +60,7 @@
       async function reloadAll() {
         const s = await F.fetchSessionByCode(code);
         if (!s) {
-          root.innerHTML = `<div class="prep-wrap"><div class="empty"><h2>Sala ${F.esc(code)} no encontrada</h2><a class="btn pri" href="/pantalla.html">Probar otro código</a></div></div>`;
+          root.innerHTML = `<div class="prep-wrap"><div class="empty"><h1>Sala ${F.esc(code)} no encontrada</h1><a class="btn pri" href="/pantalla.html">Probar otro código</a></div></div>`;
           return false;
         }
         session = s;
@@ -65,17 +69,37 @@
         return true;
       }
 
-      function evCard(i, big = false) {
-        return `<article class="ev ${i.kind === 'Aportación' ? 'ap' : 'co'}" ${big ? '' : `data-focus="${i.id}" style="cursor:pointer"`}>
+      function evCard(i, interactive = true) {
+        return `<article class="ev ${i.kind === 'Aportación' ? 'ap' : 'co'}" ${interactive ? `data-focus="${i.id}" tabindex="0" role="button" aria-label="Ampliar envío de ${F.esc(i.alias)}"` : ''}>
           <div class="ev-h">
             <span class="tag ${i.kind === 'Aportación' ? 'ap' : 'co'}">${F.esc(i.kind)}</span>
             <span class="ev-who">${F.esc(i.alias)}</span>
           </div>
           ${i.image_url ? `<img class="ev-img" src="${F.esc(i.image_url)}" alt="Foto enviada por ${F.esc(i.alias)}">` : ''}
           ${i.content ? `<p class="ev-txt">${F.esc(i.content)}</p>` : ''}
-          ${i.link_url ? `<a class="ev-link" href="${F.esc(i.link_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${F.ic('link')}${F.esc(F.niceHost(i.link_url))}</a>` : ''}
+          ${i.link_url ? `<a class="ev-link" href="${F.esc(i.link_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${F.ic('link')} ${F.esc(F.niceHost(i.link_url))}</a>` : ''}
           ${i.source ? `<p class="ev-src">Fuente: ${F.esc(i.source)}</p>` : ''}
         </article>`;
+      }
+
+      function syncFocusDialog(approved) {
+        const activeFocusId = session.focus_item_id || localFocusId;
+        const focused = approved.find((i) => i.id === activeFocusId);
+        if (!focused) {
+          if (focusDlg.open) focusDlg.close();
+          return;
+        }
+        F.$('#focus-b').innerHTML = `
+          <div class="dlg-focus-head">
+            <h2>Evidencia destacada</h2>
+            ${!session.focus_item_id ? `<button type="button" class="btn sm" id="b-unfocus">${F.ic('x')} Cerrar</button>` : '<span class="tag pe">Enfocada por docente</span>'}
+          </div>
+          ${evCard(focused, false)}`;
+        F.$('#b-unfocus')?.addEventListener('click', () => {
+          localFocusId = null;
+          focusDlg.close();
+        });
+        if (!focusDlg.open) focusDlg.showModal();
       }
 
       function render() {
@@ -85,17 +109,17 @@
         const totalSent = items.filter((i) => i.status !== 'dc').length;
         const needQR = !session.paused && (session.phase === 0 || session.phase === 1 || session.phase === 4);
         const oralOn = session.oral_running || session.oral_left !== (session.oral_seconds || 120);
-        const activeFocusId = session.focus_item_id || localFocusId;
-        const focused = approved.find((i) => i.id === activeFocusId);
         const syn = session.synthesis || {};
         const stuUrl = F.studentUrl(session.code);
 
         root.innerHTML = `<div class="scr">
           <div class="scr-top">
-            <span class="sess-lbl">
-              <span class="logo" style="height:1.9em"></span>
-              ${F.esc([session.area, session.group_name].filter(Boolean).join(' · ') || 'Fogata')} · Sala ${F.esc(session.code)}
-            </span>
+            <div class="sess-lbl">
+              <span class="logo" style="height:1.9em" aria-hidden="true"></span>
+              <span class="code-tag">SALA ${F.esc(session.code)}</span>
+              ${session.area ? `<span>${F.esc(session.area)}</span>` : ''}
+              ${session.group_name ? `<span class="muted">${F.esc(session.group_name)}</span>` : ''}
+            </div>
             <ol class="steps">
               ${F.MOMENTS.map((x, idx) => `<li class="${idx === session.phase ? 'on' : idx < session.phase ? 'done' : ''}"><b>${idx < session.phase ? F.ic('check') : idx + 1}</b>${x.v}</li>`).join('')}
             </ol>
@@ -108,20 +132,21 @@
           <div class="scr-main">
             <div>
               <h1 class="q">${F.esc(session.question)}</h1>
-              <p class="act-line">${F.ic('chev')}${m.a}</p>
+              <p class="act-line">${F.ic('chev')} ${m.a}</p>
             </div>
             ${needQR ? `
               <aside class="scr-qr">
                 ${F.qrSvg(stuUrl)}
                 <div class="qr-code-txt">${F.esc(session.code)}</div>
-                <small>Escanea o entra con el código · ${totalSent} envío${totalSent === 1 ? '' : 's'}</small>
+                <small>Escanea o entra con el código</small>
+                <small>${totalSent} envío${totalSent === 1 ? '' : 's'} recibido${totalSent === 1 ? '' : 's'}</small>
               </aside>` : ''}
           </div>
 
           ${session.paused ? `
             <div class="pause-banner" role="status">
               ${F.ic('chats')}
-              <div><h2>¡A platicar!</h2><p>Celulares guardados. Escuchamos y conversamos en grupo.</p></div>
+              <div><h2>Momento de platicar</h2><p>Celulares guardados. Escuchamos y conversamos en grupo.</p></div>
             </div>` : ''}
 
           ${session.phase === 3 ? `
@@ -129,7 +154,7 @@
             <div class="board">
               ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => `
                 <div class="card" style="--c:${col}">
-                  <h3>${lbl}</h3>
+                  <div class="b-head"><span class="b-dot"></span><h3>${lbl}</h3></div>
                   <p>${F.esc(syn[k]) || '<span class="muted">—</span>'}</p>
                 </div>`).join('')}
             </div>` : ''}
@@ -137,30 +162,23 @@
           ${(approved.length || session.phase >= 1) ? `
             <div class="gh"><h2>En la fogata</h2><span>${approved.length} aprobada${approved.length === 1 ? '' : 's'}</span></div>
             ${approved.length
-              ? `<div class="ev-grid">${approved.map((i) => evCard(i, false)).join('')}</div>`
+              ? `<div class="ev-grid">${approved.map((i) => evCard(i, true)).join('')}</div>`
               : `<div class="empty">${F.ic('flame')}Esperando las primeras ideas y fotos del grupo...</div>`}` : ''}
 
           <div class="scr-tools">
-            <button class="btn sm" id="b-qr">${F.ic('qr')}Mostrar QR grande</button>
-            <button class="btn sm" id="b-fs">${F.ic('expand')}Pantalla completa</button>
-            <a class="btn sm ghost" href="/index.html">${F.ic('home')}Inicio</a>
+            <button type="button" class="btn sm" id="b-qr">${F.ic('qr')} Mostrar QR grande</button>
+            <button type="button" class="btn sm" id="b-fs">${F.ic('expand')} Pantalla completa</button>
+            <a class="btn sm ghost" href="/index.html">${F.ic('home')} Inicio</a>
           </div>
-
-          ${focused ? `
-            <div class="focus-overlay" id="focus-bg">
-              ${!session.focus_item_id ? `<button class="btn x-btn" id="b-unfocus">${F.ic('x')}Cerrar</button>` : ''}
-              <p class="eyebrow">Evidencia en pantalla</p>
-              ${evCard(focused, true)}
-            </div>` : ''}
         </div>`;
 
         F.$('#b-qr')?.addEventListener('click', () => {
           F.$('#dlg-b').innerHTML = `
-            <h3>Escanea para participar</h3>
+            <h2>Escanea para participar</h2>
             ${F.qrSvg(stuUrl)}
-            <div class="code-pill" style="font-size:1.7rem;padding:8px 22px">${F.esc(session.code)}</div>
+            <div class="code-tag" style="font-size:1.65rem;padding:8px 20px">${F.esc(session.code)}</div>
             <p class="lnk">${F.esc(stuUrl)}</p>
-            <button class="btn pri" id="m-x">Cerrar</button>`;
+            <button type="button" class="btn pri" id="m-x">Cerrar</button>`;
           F.$('#m-x').onclick = () => dlg.close();
           dlg.showModal();
         });
@@ -170,17 +188,21 @@
           else document.documentElement.requestFullscreen?.();
         });
 
-        F.$('#b-unfocus')?.addEventListener('click', () => {
-          localFocusId = null;
-          render();
-        });
-
         F.$$('[data-focus]').forEach((card) => {
-          card.addEventListener('click', () => {
+          const open = () => {
             localFocusId = card.dataset.focus;
-            render();
+            syncFocusDialog(approved);
+          };
+          card.addEventListener('click', open);
+          card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              open();
+            }
           });
         });
+
+        syncFocusDialog(approved);
       }
 
       function updateClocks() {
@@ -199,8 +221,15 @@
         mv = setTimeout(() => document.body.classList.remove('moving'), 2500);
       });
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && localFocusId) { localFocusId = null; render(); }
+      focusDlg.addEventListener('click', (e) => {
+        if (e.target === focusDlg && !session?.focus_item_id) {
+          localFocusId = null;
+          focusDlg.close();
+        }
+      });
+      focusDlg.addEventListener('cancel', (e) => {
+        if (session?.focus_item_id) e.preventDefault();
+        else localFocusId = null;
       });
 
       async function boot() {

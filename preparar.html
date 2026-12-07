@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Preparar fogata · La pantalla como fogata</title>
+  <title>Espacio docente — La pantalla como fogata</title>
   <meta name="theme-color" content="#A32A2F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,11 +14,26 @@
 </head>
 <body>
   <div id="app-header"></div>
-  <main class="prep-wrap" id="app-main">
-    <div class="empty">Cargando...</div>
+  <main id="main-content" class="prep-wrap">
+    <div id="app-main">
+      <div class="empty">Cargando...</div>
+    </div>
   </main>
+  <dialog id="confirm-del-dlg" aria-labelledby="del-title">
+    <div class="dlg-left">
+      <div class="dlg-head">
+        <h2 id="del-title">Eliminar fogata</h2>
+        <button type="button" class="btn sm ghost" id="del-x" aria-label="Cerrar"></button>
+      </div>
+      <p class="muted" id="del-msg">Esta acción borrará la sala, sus aportaciones y las reflexiones finales.</p>
+      <div class="acts" style="justify-content:flex-end">
+        <button type="button" class="btn" id="del-cancel">Cancelar</button>
+        <button type="button" class="btn pri" id="del-confirm">Sí, eliminar</button>
+      </div>
+    </div>
+  </dialog>
   <div id="app-footer"></div>
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/vendor/supabase.min.js"></script>
   <script src="/js/vendor/qrcode.min.js"></script>
@@ -32,9 +47,12 @@
       F.renderFooter();
 
       const main = F.$('#app-main');
+      const delDlg = F.$('#confirm-del-dlg');
+      F.$('#del-x').innerHTML = F.ic('x');
+
       let user = null;
-      let guestMode = false;
       let mySessions = [];
+      let pendingDeleteId = null;
       let form = {
         template: 'historia',
         area: 'Historia',
@@ -58,48 +76,54 @@
       function renderAuth() {
         main.innerHTML = `
           <div class="card auth-card">
-            <span class="logo"></span>
-            <h1>Espacio docente</h1>
-            <p class="muted">Inicia sesión con tu cuenta de Google para crear y guardar tus fogatas.</p>
-            <button class="btn google lg full" id="btn-google">${F.googleIconSvg()} Continuar con Google</button>
-            <div class="auth-divider">o</div>
-            <button class="btn lg full" id="btn-guest">${F.ic('flame')} Probar rápido sin cuenta</button>
-            <p class="muted" style="font-size:.78rem">Tus estudiantes nunca necesitan cuenta; solo escanean el QR.</p>
+            <span class="logo" aria-hidden="true"></span>
+            <h1>Acceso docente</h1>
+            <p class="muted">Confirma que eres docente para activar tu navegación completa, crear salas y guardar tu historial.</p>
+            <button type="button" class="btn google lg full" id="btn-google">${F.googleIconSvg()} Continuar con Google</button>
+            <div class="auth-divider">o prueba inmediata</div>
+            <button type="button" class="btn pri lg full" id="btn-guest">${F.ic('flame')} Entrar como docente sin cuenta</button>
+            <p class="muted" style="font-size:var(--text-xs)">¿Eres estudiante? <a href="/estudiante.html">Entra aquí con el código de sala</a> sin iniciar sesión.</p>
           </div>`;
 
         F.$('#btn-google').addEventListener('click', async () => {
           try {
             await F.signInWithGoogle('/preparar.html');
-          } catch (err) {
-            F.toast('Google aún no está activado en Supabase. Usa "Probar rápido sin cuenta" mientras tanto.');
+          } catch {
+            F.toast('Google aún no está disponible. Usa el acceso docente sin cuenta.');
           }
         });
 
         F.$('#btn-guest').addEventListener('click', () => {
-          guestMode = true;
+          F.setRole('teacher');
+          F.renderHeader('preparar');
           renderWorkspace();
         });
       }
 
       function renderWorkspace() {
-        const name = user ? (user.user_metadata?.full_name || user.email || 'Docente') : 'Modo prueba rápido';
+        const name = user ? (user.user_metadata?.full_name || user.email || 'Docente') : 'Sesión docente rápida';
         const avatar = user?.user_metadata?.avatar_url;
-        const initials = name.slice(0, 2).toUpperCase();
+        const initials = name.trim().slice(0, 2).toUpperCase();
 
         main.innerHTML = `
+          <div class="page-intro">
+            <h1>Espacio docente</h1>
+            ${F.getLastRoom() ? `<a class="btn sm" href="${F.teacherUrl(F.getLastRoom())}">${F.ic('sliders')} Volver a sala ${F.esc(F.getLastRoom())}</a>` : ''}
+          </div>
+
           <div class="user-bar">
             <div class="av">${avatar ? `<img src="${F.esc(avatar)}" alt="">` : F.esc(initials)}</div>
             <div class="u-info">
               <b>${F.esc(name)}</b>
-              <small>${user ? F.esc(user.email || '') : 'Sesión temporal sin guardar en cuenta'}</small>
+              <small>${user ? F.esc(user.email || '') : 'Modo rápido en este navegador (sin guardar historial en la nube)'}</small>
             </div>
             ${user
-              ? `<button class="btn sm" id="btn-out">Salir</button>`
-              : `<button class="btn google sm" id="btn-google2">${F.googleIconSvg()} Entrar con Google</button>`}
+              ? `<button type="button" class="btn sm" id="btn-out">${F.ic('logout')} Salir</button>`
+              : `<button type="button" class="btn google sm" id="btn-google2">${F.googleIconSvg()} Guardar con Google</button>`}
           </div>
 
-          <section class="card pad" style="margin-bottom:22px">
-            <div class="sh"><h3>Nueva fogata</h3></div>
+          <section class="card pad" style="margin-bottom:24px">
+            <div class="sh"><h2>Nueva fogata</h2></div>
             <div class="tpl-grid" id="tpl-grid">
               ${Object.entries(F.TEMPLATES).map(([k, t]) => `
                 <button type="button" class="tc" data-tpl="${k}" aria-pressed="${form.template === k}">
@@ -124,8 +148,8 @@
               </div>
 
               <div class="acts" style="justify-content:space-between;margin-top:8px">
-                <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;cursor:pointer">
-                  <input type="checkbox" id="c-img" ${form.allowImages ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--red)">
+                <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:var(--text-sm);cursor:pointer">
+                  <input type="checkbox" id="c-img" ${form.allowImages ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--red)">
                   Permitir fotos desde el celular
                 </label>
                 <button class="btn pri lg" type="submit" id="btn-go">${F.ic('flame')} Crear fogata</button>
@@ -135,18 +159,22 @@
 
           ${user ? `
             <section>
-              <div class="sh"><h3>Mis fogatas</h3><span class="badge ${mySessions.length ? '' : 'zero'}">${mySessions.length}</span></div>
+              <div class="sh"><h2>Mis fogatas</h2><span class="badge ${mySessions.length ? '' : 'zero'}">${mySessions.length}</span></div>
               ${mySessions.length ? `<div class="sess-list">${mySessions.map((s) => `
                 <div class="sess-item">
-                  <span class="code-pill">${F.esc(s.code)}</span>
+                  <span class="code-tag">${F.esc(s.code)}</span>
                   <div class="s-meta">
                     <b>${F.esc(s.question)}</b>
-                    <small>${F.esc([s.area, s.group_name].filter(Boolean).join(' · ') || 'Sesión')} · ${new Date(s.created_at).toLocaleDateString('es-MX')}</small>
+                    <div class="meta-row">
+                      ${s.area ? `<span>${F.esc(s.area)}</span>` : ''}
+                      ${s.group_name ? `<span>${F.esc(s.group_name)}</span>` : ''}
+                      <span>${new Date(s.created_at).toLocaleDateString('es-MX')}</span>
+                    </div>
                   </div>
                   <div class="acts">
-                    <a class="btn pri sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Abrir</a>
-                    <a class="btn sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank">${F.ic('screen')}Proyector</a>
-                    <button class="btn sm ghost danger" data-del="${s.id}" aria-label="Eliminar">${F.ic('trash')}</button>
+                    <a class="btn pri sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Abrir panel</a>
+                    <a class="btn sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank">${F.ic('screen')} Proyector</a>
+                    <button type="button" class="btn sm ghost danger" data-del="${s.id}" data-code="${F.esc(s.code)}" aria-label="Eliminar sala ${F.esc(s.code)}">${F.ic('trash')}</button>
                   </div>
                 </div>`).join('')}</div>`
                 : `<div class="empty">${F.ic('flame')}Aún no tienes fogatas guardadas. Crea la primera arriba.</div>`}
@@ -155,9 +183,7 @@
 
         F.$('#btn-out')?.addEventListener('click', async () => {
           await F.signOut();
-          user = null;
-          guestMode = false;
-          renderAuth();
+          window.location.href = '/index.html';
         });
 
         F.$('#btn-google2')?.addEventListener('click', async () => {
@@ -185,7 +211,7 @@
           try {
             const created = await F.createSession({
               ownerId: user?.id || null,
-              ownerName: user ? (user.user_metadata?.full_name || user.email || '') : 'Demo',
+              ownerName: user ? (user.user_metadata?.full_name || user.email || '') : 'Docente',
               template: form.template,
               area: F.$('#c-area').value.trim(),
               groupName: F.$('#c-grp').value.trim(),
@@ -193,6 +219,7 @@
               allowImages: F.$('#c-img').checked,
               isDemo: !user
             });
+            F.setRole('teacher');
             window.location.href = F.teacherUrl(created.code);
           } catch (err) {
             console.error(err);
@@ -203,26 +230,38 @@
         });
 
         F.$$('[data-del]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            if (!confirm('¿Eliminar esta fogata y sus aportaciones?')) return;
-            const { error } = await F.sb.from('sessions').delete().eq('id', btn.dataset.del);
-            if (error) { F.toast('No se pudo eliminar'); return; }
-            await loadSessions();
-            renderWorkspace();
-            F.toast('Fogata eliminada');
+          btn.addEventListener('click', () => {
+            pendingDeleteId = btn.dataset.del;
+            F.$('#del-msg').textContent = `Se eliminará la sala ${btn.dataset.code} junto con sus aportaciones y reflexiones.`;
+            delDlg.showModal();
           });
         });
       }
 
+      F.$('#del-x').onclick = () => delDlg.close();
+      F.$('#del-cancel').onclick = () => delDlg.close();
+      delDlg.addEventListener('click', (e) => { if (e.target === delDlg) delDlg.close(); });
+      F.$('#del-confirm').addEventListener('click', async () => {
+        if (!pendingDeleteId) return;
+        const id = pendingDeleteId;
+        pendingDeleteId = null;
+        delDlg.close();
+        const { error } = await F.sb.from('sessions').delete().eq('id', id);
+        if (error) { F.toast('No se pudo eliminar'); return; }
+        await loadSessions();
+        renderWorkspace();
+        F.toast('Fogata eliminada');
+      });
+
       async function boot() {
-        // Mostrar aviso si Google regresó con error en la URL
         const hashParams = new URLSearchParams(window.location.hash.slice(1));
         const searchParams = new URLSearchParams(window.location.search);
         if (hashParams.get('error_description') || searchParams.get('error_description')) {
           F.toast('No se pudo completar el acceso con Google. Puedes usar el modo rápido.');
         }
         user = await F.getUser();
-        if (user) {
+        if (user || F.getRole() === 'teacher') {
+          F.renderHeader('preparar');
           await loadSessions();
           renderWorkspace();
         } else {
@@ -233,6 +272,8 @@
       F.sb.auth.onAuthStateChange(async (_event, session) => {
         user = session?.user || null;
         if (user) {
+          F.setRole('teacher');
+          F.renderHeader('preparar');
           await loadSessions();
           renderWorkspace();
         }

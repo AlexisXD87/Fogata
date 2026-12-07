@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Panel docente · La pantalla como fogata</title>
+  <title>Panel docente — La pantalla como fogata</title>
   <meta name="theme-color" content="#A32A2F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,11 +14,13 @@
 </head>
 <body>
   <div id="app-header"></div>
-  <main class="wrap" style="padding-top:22px;padding-bottom:56px" id="doc-main">
-    <div class="empty">Cargando sesión...</div>
+  <main id="main-content" class="wrap" style="padding-top:24px;padding-bottom:60px">
+    <div id="doc-main">
+      <div class="empty">Cargando sesión...</div>
+    </div>
   </main>
   <dialog id="dlg"><div class="dlg" id="dlg-b"></div></dialog>
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/vendor/supabase.min.js"></script>
   <script src="/js/vendor/qrcode.min.js"></script>
@@ -28,7 +30,6 @@
     (() => {
       const F = window.Fogata;
       F.injectSprite();
-      F.renderHeader('preparar');
 
       const main = F.$('#doc-main');
       const dlg = F.$('#dlg');
@@ -38,6 +39,10 @@
         window.location.replace('/preparar.html');
         return;
       }
+
+      F.setRole('teacher');
+      F.setLastRoom(code);
+      F.renderHeader('docente');
 
       let session = null;
       let items = [];
@@ -71,7 +76,7 @@
       async function reloadAll() {
         const s = await F.fetchSessionByCode(code);
         if (!s) {
-          main.innerHTML = `<div class="empty"><h3>Sala ${F.esc(code)} no encontrada</h3><a class="btn pri" href="/preparar.html">Volver a Preparar</a></div>`;
+          main.innerHTML = `<div class="empty"><h1>Sala ${F.esc(code)} no encontrada</h1><a class="btn pri" href="/preparar.html">Volver a mis fogatas</a></div>`;
           return false;
         }
         session = s;
@@ -103,13 +108,13 @@
       function showQrModal() {
         const u = F.studentUrl(session.code);
         F.$('#dlg-b').innerHTML = `
-          <h3>Escanea para entrar</h3>
+          <h2>Escanea para entrar</h2>
           ${F.qrSvg(u)}
-          <div class="code-pill" style="font-size:1.5rem;padding:8px 20px">${F.esc(session.code)}</div>
+          <div class="code-tag" style="font-size:1.45rem;padding:8px 18px">${F.esc(session.code)}</div>
           <p class="lnk">${F.esc(u)}</p>
           <div class="acts">
-            <button class="btn" id="m-copy">${F.ic('copy')}Copiar enlace</button>
-            <button class="btn pri" id="m-close">Cerrar</button>
+            <button type="button" class="btn" id="m-copy">${F.ic('copy')} Copiar enlace</button>
+            <button type="button" class="btn pri" id="m-close">Cerrar</button>
           </div>`;
         F.$('#m-copy').onclick = () => {
           navigator.clipboard?.writeText(u).then(() => F.toast('Enlace copiado'), () => F.toast(u));
@@ -120,8 +125,8 @@
 
       function showImageModal(url) {
         F.$('#dlg-b').innerHTML = `
-          <img src="${F.esc(url)}" alt="Foto enviada" style="max-height:70vh;border-radius:12px">
-          <button class="btn pri" id="m-close">Cerrar</button>`;
+          <img src="${F.esc(url)}" alt="Foto enviada por estudiante" style="max-height:70vh;border-radius:var(--r)">
+          <button type="button" class="btn pri" id="m-close">Cerrar</button>`;
         F.$('#m-close').onclick = () => dlg.close();
         dlg.showModal();
       }
@@ -130,10 +135,10 @@
         const s = session;
         const okItems = items.filter((i) => i.status === 'ok');
         const L = [
-          'LA PANTALLA COMO FOGATA · Resumen de sesión',
+          'LA PANTALLA COMO FOGATA — Resumen de sesión',
           '='.repeat(50),
           '',
-          `Sala: ${s.code} · ${[s.area, s.group_name].filter(Boolean).join(' · ') || 'Sesión'} · ${new Date().toLocaleDateString('es-MX')}`,
+          `Sala: ${s.code} | ${[s.area, s.group_name].filter(Boolean).join(', ') || 'Sesión'} | ${new Date().toLocaleDateString('es-MX')}`,
           '',
           'Pregunta:',
           s.question,
@@ -153,10 +158,10 @@
         tickets.forEach((t, idx) => {
           L.push('', `${idx + 1}. ${t.alias}`);
           if (t.learned) L.push(`   Aprendió: ${t.learned}`);
-          if (t.highlight) L.push(`   Le llamó la atención: ${t.highlight}`);
+          if (t.highlight) L.push(`   Destacó: ${t.highlight}`);
           if (t.question) L.push(`   Duda: ${t.question}`);
         });
-        L.push('', '—', 'INNOVA ENSECH 2026 · ENS «Profr. José E. Medrano R.»');
+        L.push('', '—', 'INNOVA ENSECH 2026 — ENS «Profr. José E. Medrano R.»');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([L.join('\n')], { type: 'text/plain;charset=utf-8' }));
         a.download = `fogata-${s.code}.txt`;
@@ -178,92 +183,92 @@
         const approved = items.filter((i) => i.status === 'ok');
         const nextMoment = F.MOMENTS[session.phase + 1];
         const syn = session.synthesis || {};
-        const durs = session.durations || [10, 15, 30, 10, 5];
 
         main.innerHTML = `
           <div class="dh">
             <div>
-              <div class="acts" style="margin-bottom:6px">
-                <span class="code-pill">SALA ${F.esc(session.code)}</span>
-                <span class="muted" style="font-size:.88rem;font-weight:600">${F.esc([session.area, session.group_name].filter(Boolean).join(' · '))}</span>
+              <div class="meta-row">
+                <span class="code-tag">SALA ${F.esc(session.code)}</span>
+                ${session.area ? `<span>${F.esc(session.area)}</span>` : ''}
+                ${session.group_name ? `<span>${F.esc(session.group_name)}</span>` : ''}
               </div>
               <h1>${F.esc(session.question)}</h1>
             </div>
             <div class="acts">
               <span class="stat ${presence.screens ? 'on' : ''}" id="hb-screen"><i class="dot"></i>Pantalla: <em style="font-style:normal">${presence.screens ? 'Conectada' : 'Sin conectar'}</em></span>
               <span class="stat ${presence.students ? 'on' : ''}" id="hb-st"><i class="dot"></i>Alumnos: <em style="font-style:normal">${presence.students}</em></span>
-              <a class="btn pri sm" href="${F.screenUrl(session.code)}" target="_blank">${F.ic('screen')}Abrir pantalla</a>
-              <button class="btn sm" data-act="qr">${F.ic('qr')}Ver QR</button>
+              <a class="btn pri sm" href="${F.screenUrl(session.code)}" target="_blank">${F.ic('screen')} Abrir pantalla</a>
+              <button type="button" class="btn sm" data-act="qr">${F.ic('qr')} Ver QR</button>
             </div>
           </div>
 
           <div class="dash">
             <div class="col">
               <section class="card pad">
-                <div class="mrow">
+                <div class="mrow" role="group" aria-label="Momentos de la clase">
                   ${F.MOMENTS.map((m, idx) => `
-                    <button class="ms ${idx === session.phase ? 'on' : idx < session.phase ? 'done' : ''}" data-act="phase" data-v="${idx}">
+                    <button type="button" class="ms ${idx === session.phase ? 'on' : idx < session.phase ? 'done' : ''}" data-act="phase" data-v="${idx}" aria-pressed="${idx === session.phase}">
                       <b>${idx < session.phase ? F.ic('check') : idx + 1}</b>
                       <span>${m.v}</span>
                     </button>`).join('')}
                 </div>
                 <div class="ctl">
                   <b class="bigclk" data-clk="t">${F.fmtClock(F.timerLeft(session, 't'))}</b>
-                  <button class="btn pri" data-act="tm" data-k="t">${F.ic(session.timer_running ? 'pause' : 'play')}${session.timer_running ? 'Pausar' : 'Iniciar'}</button>
-                  <button class="btn ghost" data-act="tr" data-k="t" aria-label="Reiniciar">${F.ic('reset')}</button>
+                  <button type="button" class="btn pri" data-act="tm" data-k="t">${F.ic(session.timer_running ? 'pause' : 'play')} ${session.timer_running ? 'Pausar' : 'Iniciar'}</button>
+                  <button type="button" class="btn ghost" data-act="tr" data-k="t" aria-label="Reiniciar reloj">${F.ic('reset')}</button>
                   <span class="sp"></span>
                   <div class="oral">
                     Turno <b data-clk="o">${F.fmtClock(F.timerLeft(session, 'o'))}</b>
-                    <button class="btn sm" data-act="tm" data-k="o">${F.ic(session.oral_running ? 'pause' : 'play')}</button>
-                    <button class="btn sm ghost" data-act="tr" data-k="o" aria-label="Reiniciar turno">${F.ic('reset')}</button>
+                    <button type="button" class="btn sm" data-act="tm" data-k="o" aria-label="${session.oral_running ? 'Pausar turno' : 'Iniciar turno'}">${F.ic(session.oral_running ? 'pause' : 'play')}</button>
+                    <button type="button" class="btn sm ghost" data-act="tr" data-k="o" aria-label="Reiniciar turno">${F.ic('reset')}</button>
                   </div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;margin-top:14px">
+                <div style="display:flex;justify-content:flex-end;margin-top:16px">
                   ${nextMoment
-                    ? `<button class="btn gold" data-act="phase" data-v="${session.phase + 1}">Siguiente: ${nextMoment.v} ${F.ic('arrow')}</button>`
-                    : `<button class="btn gold" data-act="export">${F.ic('download')}Descargar resumen</button>`}
+                    ? `<button type="button" class="btn gold" data-act="phase" data-v="${session.phase + 1}">Siguiente: ${nextMoment.v} ${F.ic('arrow')}</button>`
+                    : `<button type="button" class="btn gold" data-act="export">${F.ic('download')} Descargar resumen</button>`}
                 </div>
               </section>
 
-              <section class="send-toggle">
-                <button class="a" data-act="pause" data-v="0" aria-pressed="${!session.paused}">${F.ic('unlock')}Envíos abiertos</button>
-                <button class="b" data-act="pause" data-v="1" aria-pressed="${session.paused}">${F.ic('pause')}Pausa (sin celulares)</button>
+              <section class="send-toggle" aria-label="Control de envíos">
+                <button type="button" class="a" data-act="pause" data-v="0" aria-pressed="${!session.paused}">${F.ic('unlock')} Envíos abiertos</button>
+                <button type="button" class="b" data-act="pause" data-v="1" aria-pressed="${session.paused}">${F.ic('pause')} Pausa (sin celulares)</button>
               </section>
 
               <section>
-                <div class="sh"><h3>Por revisar</h3><span class="badge ${pending.length ? '' : 'zero'}">${pending.length}</span></div>
+                <div class="sh"><h2>Por revisar</h2><span class="badge ${pending.length ? '' : 'zero'}">${pending.length}</span></div>
                 ${pending.length ? pending.map((i) => `
-                  <article class="card pend ${i.kind === 'Aportación' ? 'ap' : 'co'}">
+                  <article class="pend ${i.kind === 'Aportación' ? 'ap' : 'co'}">
                     <div class="top">
                       <span class="tag ${i.kind === 'Aportación' ? 'ap' : 'co'}">${F.esc(i.kind)}</span>
                       <span class="tag pe">${F.esc(i.resource_type || 'Idea')}</span>
                       <span class="who">${F.esc(i.alias)}</span>
                     </div>
-                    ${i.image_url ? `<img class="thumb" src="${F.esc(i.image_url)}" alt="Foto" data-act="zoom" data-url="${F.esc(i.image_url)}">` : ''}
+                    ${i.image_url ? `<img class="thumb" src="${F.esc(i.image_url)}" alt="Foto enviada por ${F.esc(i.alias)}" data-act="zoom" data-url="${F.esc(i.image_url)}">` : ''}
                     ${i.content ? `<p class="body-txt">${F.esc(i.content)}</p>` : ''}
-                    ${i.link_url ? `<a class="link-chip" href="${F.esc(i.link_url)}" target="_blank" rel="noopener">${F.ic('link')}${F.esc(F.niceHost(i.link_url))}</a>` : ''}
-                    ${i.source ? `<p class="muted" style="font-size:.82rem">Fuente: ${F.esc(i.source)}</p>` : ''}
+                    ${i.link_url ? `<a class="link-chip" href="${F.esc(i.link_url)}" target="_blank" rel="noopener">${F.ic('link')} ${F.esc(F.niceHost(i.link_url))}</a>` : ''}
+                    ${i.source ? `<p class="muted" style="font-size:var(--text-xs)">Fuente: ${F.esc(i.source)}</p>` : ''}
                     <div class="acts">
-                      <button class="btn ok sm" data-act="ap" data-id="${i.id}">${F.ic('check')}Mostrar</button>
-                      ${i.kind !== 'Contraste' ? `<button class="btn sm" data-act="co" data-id="${i.id}">${F.ic('swap')}Contraste</button>` : ''}
-                      <button class="btn sm danger" data-act="dc" data-id="${i.id}">${F.ic('x')}Descartar</button>
+                      <button type="button" class="btn ok sm" data-act="ap" data-id="${i.id}">${F.ic('check')} Mostrar</button>
+                      ${i.kind !== 'Contraste' ? `<button type="button" class="btn sm" data-act="co" data-id="${i.id}">${F.ic('swap')} Contraste</button>` : ''}
+                      <button type="button" class="btn sm danger" data-act="dc" data-id="${i.id}">${F.ic('x')} Descartar</button>
                     </div>
                   </article>`).join('')
                   : `<div class="empty">${F.ic('check')}No hay envíos pendientes</div>`}
               </section>
 
               <section>
-                <div class="sh"><h3>En pantalla</h3><span class="badge ${approved.length ? '' : 'zero'}">${approved.length}</span></div>
+                <div class="sh"><h2>En pantalla</h2><span class="badge ${approved.length ? '' : 'zero'}">${approved.length}</span></div>
                 ${approved.length ? approved.map((i) => `
                   <div class="row-ok ${session.focus_item_id === i.id ? 'f' : ''}">
                     ${i.image_url ? `<img class="mini-img" src="${F.esc(i.image_url)}" alt="">` : ''}
                     <span class="tag ${i.kind === 'Aportación' ? 'ap' : 'co'}">${i.kind === 'Aportación' ? 'Aporte' : 'Contraste'}</span>
                     <div class="t">
                       <b>${F.esc(i.content || i.title || 'Foto enviada')}</b>
-                      <small>${F.esc(i.alias)}${i.source ? ' · ' + F.esc(i.source) : ''}</small>
+                      <small>${F.esc(i.alias)}${i.source ? ' — ' + F.esc(i.source) : ''}</small>
                     </div>
-                    <button class="btn sm" data-act="focus" data-id="${i.id}">${F.ic('expand')}${session.focus_item_id === i.id ? 'Quitar' : 'Enfocar'}</button>
-                    <button class="btn sm ghost" data-act="unok" data-id="${i.id}" aria-label="Quitar de pantalla">${F.ic('x')}</button>
+                    <button type="button" class="btn sm" data-act="focus" data-id="${i.id}">${F.ic('expand')} ${session.focus_item_id === i.id ? 'Quitar' : 'Enfocar'}</button>
+                    <button type="button" class="btn sm ghost" data-act="unok" data-id="${i.id}" aria-label="Quitar de pantalla">${F.ic('x')}</button>
                   </div>`).join('')
                   : `<div class="empty">${F.ic('screen')}Aprueba un envío para proyectarlo</div>`}
               </section>
@@ -271,16 +276,16 @@
 
             <div class="col">
               <section class="card pad">
-                <div class="sh"><h3>Síntesis en vivo</h3><span class="muted" style="font-size:.8rem">Se proyecta en el paso 4</span></div>
+                <div class="sh"><h2>Síntesis en vivo</h2><span class="muted" style="font-size:var(--text-xs)">Se proyecta en el paso 4</span></div>
                 ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => `
                   <div class="rf" style="--c:${col}">
-                    <label class="f" for="r-${k}">${lbl}</label>
+                    <label for="r-${k}"><span class="rf-dot"></span>${lbl}</label>
                     <textarea id="r-${k}" data-r="${k}" placeholder="Escribe aquí...">${F.esc(syn[k] || '')}</textarea>
                   </div>`).join('')}
               </section>
 
               <section>
-                <div class="sh"><h3>Reflexiones finales</h3><span class="badge ${tickets.length ? '' : 'zero'}">${tickets.length}</span></div>
+                <div class="sh"><h2>Reflexiones finales</h2><span class="badge ${tickets.length ? '' : 'zero'}">${tickets.length}</span></div>
                 ${tickets.length ? tickets.map((t) => `
                   <article class="card tk">
                     <span class="al">${F.esc(t.alias)}</span>
@@ -292,8 +297,8 @@
               </section>
 
               <div class="acts">
-                <button class="btn pri" data-act="export">${F.ic('download')}Descargar resumen (.txt)</button>
-                <a class="btn" href="${F.studentUrl(session.code)}" target="_blank">${F.ic('phone')}Probar vista alumno</a>
+                <button type="button" class="btn pri" data-act="export">${F.ic('download')} Descargar resumen (.txt)</button>
+                <a class="btn" href="${F.studentUrl(session.code)}" target="_blank">${F.ic('phone')} Probar vista estudiante</a>
               </div>
             </div>
           </div>`;
@@ -372,16 +377,15 @@
         const ok = await reloadAll();
         if (!ok) return;
 
-        // Verificar dueño si la sesión pertenece a un docente autenticado con Google
         if (session.owner_id) {
           const u = await F.getUser();
           if (!u || u.id !== session.owner_id) {
             main.innerHTML = `
               <div class="card auth-card">
-                <span class="logo"></span>
-                <h2>Acceso docente</h2>
+                <span class="logo" aria-hidden="true"></span>
+                <h1>Acceso docente</h1>
                 <p class="muted">Inicia sesión con la cuenta de Google que creó la sala <b>${F.esc(session.code)}</b>.</p>
-                <button class="btn google lg full" id="btn-own-g">${F.googleIconSvg()} Continuar con Google</button>
+                <button type="button" class="btn google lg full" id="btn-own-g">${F.googleIconSvg()} Continuar con Google</button>
                 <a class="btn full" href="/pantalla.html?s=${encodeURIComponent(session.code)}">Solo ver pantalla</a>
               </div>`;
             F.$('#btn-own-g').onclick = () => F.signInWithGoogle(`/docente.html?s=${encodeURIComponent(session.code)}`);

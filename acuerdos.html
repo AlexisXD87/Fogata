@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Acuerdos · La pantalla como fogata</title>
+  <title>Acuerdos — La pantalla como fogata</title>
   <meta name="theme-color" content="#A32A2F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,15 +14,16 @@
 </head>
 <body>
   <div id="app-header"></div>
-  <main class="ac-wrap">
-    <p class="eyebrow">Acuerdos de la fogata</p>
-    <h1>Reglas claras para platicar</h1>
+  <main id="main-content" class="ac-wrap">
+    <h1>Acuerdos de la fogata</h1>
+    <p class="ac-lead">Diez reglas breves para que el celular sume al diálogo y nunca distraiga la conversación del grupo.</p>
     <ol class="ac" id="ac-list"></ol>
     <div class="note">
-      <b>Uso responsable.</b> Actividad programada conforme a los acuerdos del plantel y al Acuerdo SEP 09/09/26.
+      <b>Uso responsable en el aula.</b> Actividad programada conforme a los acuerdos del plantel y al Acuerdo SEP 09/09/26.
     </div>
   </main>
   <div id="app-footer"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/vendor/supabase.min.js"></script>
   <script src="/js/vendor/qrcode.min.js"></script>
@@ -37,14 +38,14 @@
       const rules = [
         ['Con la pregunta', 'Todo lo que envíes responde a la pregunta del día.'],
         ['Di de dónde salió', 'Si usas un libro, foto o página, compártelo.'],
-        ['Ideas nuevas', 'No repitas lo mismo; suma o contrasta.'],
-        ['Tiempo claro', 'Usa el celular solo cuando toque aportar.'],
-        ['Turnos parejos', 'Damos voz a quien aún no participa.'],
-        ['Respeto siempre', 'Se dialogan las ideas, nunca se ataca a personas.'],
-        ['Pausa real', 'Al platicar, guardamos los celulares.'],
-        ['Cuidado', 'Sin datos personales ni contenido ofensivo.'],
-        ['Todos participan', 'Sin celular también puedes opinar en voz alta o en equipo.'],
-        ['Cierre en grupo', 'Guardamos acuerdos, evidencias y nuevas dudas.']
+        ['Ideas nuevas', 'No repitas lo mismo; suma o contrasta con argumentos.'],
+        ['Tiempo claro', 'Usa el celular únicamente cuando toque aportar.'],
+        ['Turnos parejos', 'Damos voz primero a quien aún no participa.'],
+        ['Respeto siempre', 'Se dialogan las ideas y evidencias, nunca se ataca a personas.'],
+        ['Pausa real', 'Al comenzar la conversación grupal, guardamos los celulares.'],
+        ['Cuidado compartido', 'Sin datos personales ni contenido ofensivo.'],
+        ['Todos participan', 'Si no traes celular también opinas en voz alta o en equipo.'],
+        ['Cierre en grupo', 'Registramos acuerdos, evidencias y nuevas dudas al terminar.']
       ];
       F.$('#ac-list').innerHTML = rules.map(([t, d]) => `<li><div><b>${t}</b><span>${d}</span></div></li>`).join('');
     })();
