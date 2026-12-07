@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Participar · La pantalla como fogata</title>
+  <meta name="theme-color" content="#A32A2F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Fogata">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="student-page">
+  <div class="stripe"></div>
+  <main class="st-shell" id="st-root">
+    <div class="empty" style="margin-top:40px">Cargando...</div>
+  </main>
+  <div id="toast" role="status"></div>
+
+  <script src="/js/vendor/supabase.min.js"></script>
+  <script src="/js/vendor/qrcode.min.js"></script>
+  <script src="/js/config.js"></script>
+  <script src="/js/app.js"></script>
+  <script>
+    (() => {
+      const F = window.Fogata;
+      F.injectSprite();
+
+      const root = F.$('#st-root');
+      const devId = F.getDeviceId();
+      let code = F.getRoomCodeFromUrl();
+      let session = null;
+      let items = [];
+      let tickets = [];
+
+      // Estado del formulario ultra simple
+      let kind = 'Aportación';
+      let draftText = '';
+      let draftSource = '';
+      let showSource = false;
+      let photoFile = null;
+      let photoPreview = '';
+      let sentJustNow = false;
+      let sending = false;
+
+      function renderCodePrompt(errorMsg = '') {
+        root.innerHTML = `
+          <div style="margin:auto 0;padding:20px 0">
+            <form class="card pad" id="f-code" style="display:grid;gap:14px;text-align:center">
+              <span class="logo" style="height:64px;margin:0 auto"></span>
+              <h1>Entrar a la fogata</h1>
+              <p class="muted">Escribe el código que ves en la pantalla</p>
+              <input id="in-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" value="${F.esc(code)}"
+                style="text-align:center;font-size:1.6rem;font-weight:800;letter-spacing:.2em" required>
+              ${errorMsg ? `<p style="color:var(--red);font-weight:600;font-size:.9rem">${F.esc(errorMsg)}</p>` : ''}
+              <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
+              <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
+            </form>
+          </div>`;
+
+        F.$('#f-code').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const c = F.$('#in-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (!c) return;
+          window.location.href = `/estudiante.html?s=${encodeURIComponent(c)}`;
+        });
+      }
+
+      function myItemsList() {
+        const mine = items.filter((i) => i.device_id === devId).slice(-5).reverse();
+        if (!mine.length) return '';
+        return `<section class="mine">
+          <h3>Mis envíos</h3>
+          ${mine.map((i) => `
+            <div class="row-ok">
+              ${i.image_url ? `<img class="mini-img" src="${F.esc(i.image_url)}" alt="">` : ''}
+              <div class="t">
+                <b>${F.esc(i.content || 'Foto enviada')}</b>
+                <small>${F.esc(i.kind)}</small>
+              </div>
+              ${i.status === 'ok'
+                ? '<span class="tag ok">En pantalla</span>'
+                : i.status === 'dc'
+                  ? '<span class="tag pe">No aprobada</span>'
+                  : '<span class="tag pe">Revisando</span>'}
+            </div>`).join('')}
+        </section>`;
+      }
+
+      function render(preserveInput = false) {
+        if (!session) return;
+        const active = document.activeElement;
+        if (preserveInput && active && root.contains(active) && /TEXTAREA|INPUT/.test(active.tagName)) {
+          // Solo actualizar bloque de "Mis envíos" sin quitar el teclado del celular
+          const mineEl = F.$('.mine');
+          const html = myItemsList();
+          if (mineEl && html) mineEl.outerHTML = html;
+          return;
+        }
+
+        const alias = F.getAlias();
+        const header = `
+          <div class="st-head">
+            <span class="logo"></span>
+            <div class="st-title">
+              <b>La pantalla como fogata</b>
+              <small>Sala ${F.esc(session.code)}${alias ? ' · ' + F.esc(alias) : ''}</small>
+            </div>
+            ${alias ? `<button class="btn ghost sm" id="b-chname" title="Cambiar nombre">${F.ic('user')}</button>` : ''}
+          </div>`;
+
+        // 1. Si el docente activó pausa
+        if (session.paused) {
+          root.innerHTML = `${header}
+            <div class="st-pause">
+              ${F.ic('chats')}
+              <h2>¡A platicar!</h2>
+              <p>Guarda tu celular y participa con tu voz.</p>
+            </div>`;
+          bindCommon();
+          return;
+        }
+
+        // 2. Pedir solo el nombre la primera vez
+        if (!alias) {
+          root.innerHTML = `${header}
+            <div class="st-q"><span class="eyebrow">Pregunta</span><p>${F.esc(session.question)}</p></div>
+            <form class="card pad" id="f-name" style="display:grid;gap:14px">
+              <h2>¿Cómo te llamas?</h2>
+              <input id="in-name" type="text" maxlength="20" placeholder="Tu nombre o iniciales" autocomplete="given-name" required>
+              <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
+            </form>`;
+          F.$('#f-name').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const n = F.$('#in-name').value.trim();
+            if (!n) return;
+            F.setAlias(n);
+            render(false);
+          });
+          return;
+        }
+
+        // 3. Momento 5: Cierre / Reflexión súper corta
+        if (session.phase === 4) {
+          const already = tickets.some((t) => t.device_id === devId);
+          if (already) {
+            root.innerHTML = `${header}
+              <div class="st-done">
+                <div class="ck">${F.ic('check')}</div>
+                <h2>¡Gracias, ${F.esc(alias)}!</h2>
+                <p class="muted">Tu reflexión ya llegó a la fogata.</p>
+              </div>
+              ${myItemsList()}`;
+            bindCommon();
+            return;
+          }
+          root.innerHTML = `${header}
+            <div class="st-q"><span class="eyebrow">Cierre</span><p>${F.esc(session.question)}</p></div>
+            <form class="st-composer" id="f-tk">
+              <div class="fld" style="margin:0">
+                <label class="f" for="tk-1">¿Qué aprendiste hoy?</label>
+                <textarea id="tk-1" maxlength="300" placeholder="En pocas palabras..." required></textarea>
+              </div>
+              <div class="fld" style="margin:0">
+                <label class="f" for="tk-2">¿Qué idea o foto te llamó más la atención?</label>
+                <textarea id="tk-2" maxlength="300" placeholder="Opcional..."></textarea>
+              </div>
+              <div class="fld" style="margin:0">
+                <label class="f" for="tk-3">¿Te quedó alguna duda?</label>
+                <input id="tk-3" type="text" maxlength="240" placeholder="Opcional...">
+              </div>
+              <button class="btn pri lg full" type="submit" id="btn-tk">${F.ic('send')} Enviar cierre</button>
+            </form>`;
+          bindCommon();
+          F.$('#f-tk').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const learned = F.$('#tk-1').value.trim();
+            const highlight = F.$('#tk-2').value.trim();
+            const question = F.$('#tk-3').value.trim();
+            if (!learned) { F.toast('Cuéntanos algo que aprendiste'); return; }
+            const btn = F.$('#btn-tk');
+            btn.disabled = true;
+            btn.textContent = 'Enviando...';
+            const { error } = await F.sb.from('tickets').insert({
+              session_id: session.id,
+              alias,
+              device_id: devId,
+              learned,
+              highlight,
+              question
+            });
+            if (error) {
+              F.toast('No se pudo enviar. Intenta de nuevo.');
+              btn.disabled = false;
+              btn.innerHTML = `${F.ic('send')} Enviar cierre`;
+              return;
+            }
+            const d = await F.fetchRoomData(session.id);
+            tickets = d.tickets;
+            render(false);
+          });
+          return;
+        }
+
+        // 4. Pantalla de confirmación tras enviar
+        if (sentJustNow) {
+          root.innerHTML = `${header}
+            <div class="st-done">
+              <div class="ck">${F.ic('check')}</div>
+              <h2>¡Enviado!</h2>
+              <p class="muted">Tu docente lo revisará para ponerlo en pantalla.</p>
+              <button class="btn pri lg full" id="b-again">${F.ic('plus')} Enviar otra idea o foto</button>
+            </div>
+            ${myItemsList()}`;
+          bindCommon();
+          F.$('#b-again').onclick = () => { sentJustNow = false; render(false); };
+          return;
+        }
+
+        // 5. Pantalla principal ULTRA SIMPLE (1 solo formulario: idea/enlace + foto)
+        root.innerHTML = `${header}
+          <div class="st-q"><span class="eyebrow">Pregunta</span><p>${F.esc(session.question)}</p></div>
+
+          <div class="kind-row">
+            <button type="button" class="kind-btn ap" data-kind="Aportación" aria-pressed="${kind === 'Aportación'}">${F.ic('plus')}Aportar</button>
+            <button type="button" class="kind-btn co" data-kind="Contraste" aria-pressed="${kind === 'Contraste'}">${F.ic('swap')}Otra opinión</button>
+          </div>
+
+          <form class="st-composer" id="f-send">
+            <textarea id="in-txt" maxlength="500" placeholder="Escribe tu idea o pega un enlace...">${F.esc(draftText)}</textarea>
+
+            ${session.allow_images !== false ? `
+              ${photoPreview ? `
+                <div class="photo-prev">
+                  <img src="${photoPreview}" alt="Vista previa">
+                  <button type="button" class="rm-photo" id="b-rm-photo" aria-label="Quitar foto">${F.ic('x')}</button>
+                </div>`
+                : `<label class="photo-btn" for="in-photo">${F.ic('camera')} Subir foto o imagen</label>`}
+              <input id="in-photo" type="file" accept="image/*" hidden>
+            ` : ''}
+
+            ${showSource
+              ? `<input id="in-src" type="text" maxlength="160" placeholder="¿De dónde salió? (libro, página, foto mía...)" value="${F.esc(draftSource)}">`
+              : `<button type="button" class="opt-toggle" id="b-opt">${F.ic('plus')} Agregar fuente (opcional)</button>`}
+
+            <button class="btn pri lg full" type="submit" id="btn-submit" ${sending ? 'disabled' : ''}>
+              ${sending ? 'Enviando...' : `${F.ic('send')} Enviar a la fogata`}
+            </button>
+          </form>
+
+          ${myItemsList()}`;
+
+        bindCommon();
+
+        F.$$('[data-kind]').forEach((btn) => {
+          btn.onclick = () => {
+            kind = btn.dataset.kind;
+            render(false);
+          };
+        });
+
+        F.$('#in-txt')?.addEventListener('input', (e) => { draftText = e.target.value; });
+        F.$('#in-src')?.addEventListener('input', (e) => { draftSource = e.target.value; });
+
+        F.$('#b-opt')?.addEventListener('click', () => {
+          showSource = true;
+          render(false);
+          F.$('#in-src')?.focus();
+        });
+
+        F.$('#in-photo')?.addEventListener('change', (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (photoPreview) URL.revokeObjectURL(photoPreview);
+          photoFile = f;
+          photoPreview = URL.createObjectURL(f);
+          render(false);
+        });
+
+        F.$('#b-rm-photo')?.addEventListener('click', () => {
+          if (photoPreview) URL.revokeObjectURL(photoPreview);
+          photoFile = null;
+          photoPreview = '';
+          render(false);
+        });
+
+        F.$('#f-send').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (sending) return;
+          const txt = (F.$('#in-txt')?.value || '').trim();
+          const src = (F.$('#in-src')?.value || draftSource || '').trim();
+          if (!txt && !photoFile) {
+            F.toast('Escribe una idea o sube una foto');
+            return;
+          }
+
+          sending = true;
+          const btn = F.$('#btn-submit');
+          btn.disabled = true;
+          btn.textContent = photoFile ? 'Subiendo foto...' : 'Enviando...';
+
+          try {
+            let imageUrl = '';
+            if (photoFile) {
+              imageUrl = await F.uploadPhoto(session.code, photoFile);
+            }
+            const linkUrl = F.extractUrl(txt) || F.extractUrl(src);
+            const cleanContent = txt;
+            const resType = F.inferResourceType({ image_url: imageUrl, link_url: linkUrl, content: cleanContent });
+
+            const { error } = await F.sb.from('items').insert({
+              session_id: session.id,
+              status: 'pend',
+              kind,
+              resource_type: resType,
+              content: cleanContent,
+              title: cleanContent.slice(0, 80),
+              source: src,
+              link_url: linkUrl,
+              image_url: imageUrl,
+              alias,
+              device_id: devId
+            });
+
+            if (error) throw error;
+
+            // Limpiar borrador
+            draftText = '';
+            draftSource = '';
+            showSource = false;
+            if (photoPreview) URL.revokeObjectURL(photoPreview);
+            photoFile = null;
+            photoPreview = '';
+            sentJustNow = true;
+
+            const d = await F.fetchRoomData(session.id);
+            items = d.items;
+          } catch (err) {
+            console.error(err);
+            F.toast('No se pudo enviar. Revisa tu conexión e intenta de nuevo.');
+          } finally {
+            sending = false;
+            render(false);
+          }
+        });
+      }
+
+      function bindCommon() {
+        F.$('#b-chname')?.addEventListener('click', () => {
+          const nuevo = prompt('Tu nombre o iniciales:', F.getAlias());
+          if (nuevo && nuevo.trim()) {
+            F.setAlias(nuevo.trim().slice(0, 20));
+            render(false);
+          }
+        });
+      }
+
+      async function reloadAll() {
+        const s = await F.fetchSessionByCode(code);
+        if (!s) {
+          renderCodePrompt(`No encontramos la sala "${code}". Revisa el código.`);
+          return false;
+        }
+        session = s;
+        const d = await F.fetchRoomData(s.id);
+        items = d.items;
+        tickets = d.tickets;
+        return true;
+      }
+
+      async function boot() {
+        if (!code) {
+          renderCodePrompt();
+          return;
+        }
+        const ok = await reloadAll();
+        if (!ok) return;
+        render(false);
+
+        F.subscribeRoom(session, 'student', {
+          onSession: (next) => {
+            const changedPause = next.paused !== session.paused;
+            const changedPhase = next.phase !== session.phase;
+            session = next;
+            render(!(changedPause || changedPhase));
+          },
+          onItemsChange: async () => {
+            const d = await F.fetchRoomData(session.id);
+            items = d.items;
+            render(true);
+          },
+          onTicketsChange: async () => {
+            const d = await F.fetchRoomData(session.id);
+            tickets = d.tickets;
+            render(true);
+          },
+          onResume: async () => {
+            await reloadAll();
+            render(true);
+          }
+        });
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Preparar fogata · La pantalla como fogata</title>
+  <meta name="theme-color" content="#A32A2F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Fogata">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="app-header"></div>
+  <main class="prep-wrap" id="app-main">
+    <div class="empty">Cargando...</div>
+  </main>
+  <div id="app-footer"></div>
+  <div id="toast" role="status"></div>
+
+  <script src="/js/vendor/supabase.min.js"></script>
+  <script src="/js/vendor/qrcode.min.js"></script>
+  <script src="/js/config.js"></script>
+  <script src="/js/app.js"></script>
+  <script>
+    (() => {
+      const F = window.Fogata;
+      F.injectSprite();
+      F.renderHeader('preparar');
+      F.renderFooter();
+
+      const main = F.$('#app-main');
+      let user = null;
+      let guestMode = false;
+      let mySessions = [];
+      let form = {
+        template: 'historia',
+        area: 'Historia',
+        groupName: '',
+        question: F.TEMPLATES.historia.q,
+        allowImages: true,
+        oralSeconds: 120
+      };
+
+      async function loadSessions() {
+        if (!user) { mySessions = []; return; }
+        const { data, error } = await F.sb
+          .from('sessions')
+          .select('id,code,area,group_name,question,created_at')
+          .eq('owner_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(12);
+        if (!error) mySessions = data || [];
+      }
+
+      function renderAuth() {
+        main.innerHTML = `
+          <div class="card auth-card">
+            <span class="logo"></span>
+            <h1>Espacio docente</h1>
+            <p class="muted">Inicia sesión con tu cuenta de Google para crear y guardar tus fogatas.</p>
+            <button class="btn google lg full" id="btn-google">${F.googleIconSvg()} Continuar con Google</button>
+            <div class="auth-divider">o</div>
+            <button class="btn lg full" id="btn-guest">${F.ic('flame')} Probar rápido sin cuenta</button>
+            <p class="muted" style="font-size:.78rem">Tus estudiantes nunca necesitan cuenta; solo escanean el QR.</p>
+          </div>`;
+
+        F.$('#btn-google').addEventListener('click', async () => {
+          try {
+            await F.signInWithGoogle('/preparar.html');
+          } catch (err) {
+            F.toast('Google aún no está activado en Supabase. Usa "Probar rápido sin cuenta" mientras tanto.');
+          }
+        });
+
+        F.$('#btn-guest').addEventListener('click', () => {
+          guestMode = true;
+          renderWorkspace();
+        });
+      }
+
+      function renderWorkspace() {
+        const name = user ? (user.user_metadata?.full_name || user.email || 'Docente') : 'Modo prueba rápido';
+        const avatar = user?.user_metadata?.avatar_url;
+        const initials = name.slice(0, 2).toUpperCase();
+
+        main.innerHTML = `
+          <div class="user-bar">
+            <div class="av">${avatar ? `<img src="${F.esc(avatar)}" alt="">` : F.esc(initials)}</div>
+            <div class="u-info">
+              <b>${F.esc(name)}</b>
+              <small>${user ? F.esc(user.email || '') : 'Sesión temporal sin guardar en cuenta'}</small>
+            </div>
+            ${user
+              ? `<button class="btn sm" id="btn-out">Salir</button>`
+              : `<button class="btn google sm" id="btn-google2">${F.googleIconSvg()} Entrar con Google</button>`}
+          </div>
+
+          <section class="card pad" style="margin-bottom:22px">
+            <div class="sh"><h3>Nueva fogata</h3></div>
+            <div class="tpl-grid" id="tpl-grid">
+              ${Object.entries(F.TEMPLATES).map(([k, t]) => `
+                <button type="button" class="tc" data-tpl="${k}" aria-pressed="${form.template === k}">
+                  ${F.ic(t.ic)}<b>${t.n}</b><span>${t.q ? F.esc(t.q) : 'Escribe tu propia pregunta'}</span>
+                </button>`).join('')}
+            </div>
+
+            <form id="f-create">
+              <div class="fld">
+                <label class="f" for="c-q">Pregunta para el grupo</label>
+                <textarea id="c-q" class="qbox" placeholder="Ej. ¿Por qué ocurrió este evento?" required>${F.esc(form.question)}</textarea>
+              </div>
+              <div class="row2">
+                <div class="fld">
+                  <label class="f" for="c-area">Materia (opcional)</label>
+                  <input type="text" id="c-area" maxlength="40" value="${F.esc(form.area)}" placeholder="Ej. Historia">
+                </div>
+                <div class="fld">
+                  <label class="f" for="c-grp">Grupo (opcional)</label>
+                  <input type="text" id="c-grp" maxlength="24" value="${F.esc(form.groupName)}" placeholder="Ej. 3.º B">
+                </div>
+              </div>
+
+              <div class="acts" style="justify-content:space-between;margin-top:8px">
+                <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;cursor:pointer">
+                  <input type="checkbox" id="c-img" ${form.allowImages ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--red)">
+                  Permitir fotos desde el celular
+                </label>
+                <button class="btn pri lg" type="submit" id="btn-go">${F.ic('flame')} Crear fogata</button>
+              </div>
+            </form>
+          </section>
+
+          ${user ? `
+            <section>
+              <div class="sh"><h3>Mis fogatas</h3><span class="badge ${mySessions.length ? '' : 'zero'}">${mySessions.length}</span></div>
+              ${mySessions.length ? `<div class="sess-list">${mySessions.map((s) => `
+                <div class="sess-item">
+                  <span class="code-pill">${F.esc(s.code)}</span>
+                  <div class="s-meta">
+                    <b>${F.esc(s.question)}</b>
+                    <small>${F.esc([s.area, s.group_name].filter(Boolean).join(' · ') || 'Sesión')} · ${new Date(s.created_at).toLocaleDateString('es-MX')}</small>
+                  </div>
+                  <div class="acts">
+                    <a class="btn pri sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Abrir</a>
+                    <a class="btn sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank">${F.ic('screen')}Proyector</a>
+                    <button class="btn sm ghost danger" data-del="${s.id}" aria-label="Eliminar">${F.ic('trash')}</button>
+                  </div>
+                </div>`).join('')}</div>`
+                : `<div class="empty">${F.ic('flame')}Aún no tienes fogatas guardadas. Crea la primera arriba.</div>`}
+            </section>` : ''}
+        `;
+
+        F.$('#btn-out')?.addEventListener('click', async () => {
+          await F.signOut();
+          user = null;
+          guestMode = false;
+          renderAuth();
+        });
+
+        F.$('#btn-google2')?.addEventListener('click', async () => {
+          try { await F.signInWithGoogle('/preparar.html'); } catch { F.toast('Activa Google en Supabase para iniciar sesión.'); }
+        });
+
+        F.$$('[data-tpl]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.tpl;
+            const t = F.TEMPLATES[k];
+            form.template = k;
+            form.area = k === 'libre' ? '' : t.n;
+            form.question = t.q;
+            renderWorkspace();
+          });
+        });
+
+        F.$('#f-create').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const q = F.$('#c-q').value.trim();
+          if (!q) { F.toast('Escribe una pregunta'); return; }
+          const btn = F.$('#btn-go');
+          btn.disabled = true;
+          btn.textContent = 'Creando...';
+          try {
+            const created = await F.createSession({
+              ownerId: user?.id || null,
+              ownerName: user ? (user.user_metadata?.full_name || user.email || '') : 'Demo',
+              template: form.template,
+              area: F.$('#c-area').value.trim(),
+              groupName: F.$('#c-grp').value.trim(),
+              question: q,
+              allowImages: F.$('#c-img').checked,
+              isDemo: !user
+            });
+            window.location.href = F.teacherUrl(created.code);
+          } catch (err) {
+            console.error(err);
+            F.toast('Error al crear la fogata. Intenta de nuevo.');
+            btn.disabled = false;
+            btn.innerHTML = `${F.ic('flame')} Crear fogata`;
+          }
+        });
+
+        F.$$('[data-del]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            if (!confirm('¿Eliminar esta fogata y sus aportaciones?')) return;
+            const { error } = await F.sb.from('sessions').delete().eq('id', btn.dataset.del);
+            if (error) { F.toast('No se pudo eliminar'); return; }
+            await loadSessions();
+            renderWorkspace();
+            F.toast('Fogata eliminada');
+          });
+        });
+      }
+
+      async function boot() {
+        // Mostrar aviso si Google regresó con error en la URL
+        const hashParams = new URLSearchParams(window.location.hash.slice(1));
+        const searchParams = new URLSearchParams(window.location.search);
+        if (hashParams.get('error_description') || searchParams.get('error_description')) {
+          F.toast('No se pudo completar el acceso con Google. Puedes usar el modo rápido.');
+        }
+        user = await F.getUser();
+        if (user) {
+          await loadSessions();
+          renderWorkspace();
+        } else {
+          renderAuth();
+        }
+      }
+
+      F.sb.auth.onAuthStateChange(async (_event, session) => {
+        user = session?.user || null;
+        if (user) {
+          await loadSessions();
+          renderWorkspace();
+        }
+      });
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

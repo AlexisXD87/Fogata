@@ -1,0 +1,26 @@
+{
+  "name": "La pantalla como fogata",
+  "short_name": "Fogata",
+  "description": "Espacio colaborativo en tiempo real para dialogar con evidencias en el aula.",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FBF8F3",
+  "theme_color": "#A32A2F",
+  "lang": "es-MX",
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
