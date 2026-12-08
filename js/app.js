@@ -1446,7 +1446,7 @@
             <a class="t-sb-link ${active === 'docente' ? 'on' : ''}" href="${teacherUrl(activeRoom)}">
               ${ic('sliders')}<span>Panel en vivo</span><em class="t-sb-code">${esc(activeRoom)}</em>
             </a>` : ''}
-          <a class="t-sb-link" href="/pantalla.html" target="_blank" rel="noopener">
+          <a class="t-sb-link" href="/pantalla.html">
             ${ic('screen')}<span>Proyector</span>
           </a>
           <a class="t-sb-link" href="${activeRoom ? studentUrl(activeRoom) : '/estudiante.html'}" target="_blank" rel="noopener">
@@ -1683,7 +1683,7 @@
       links = [
         ['inicio', '/index.html', 'Inicio', 'home', false],
         ['preparar', '/preparar.html', 'Mis fogatas', 'flame', false],
-        ['pantalla', '/pantalla.html', 'Proyector', 'screen', true],
+        ['pantalla', '/pantalla.html', 'Proyector', 'screen', false],
         ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield', false]
       ];
     } else {
