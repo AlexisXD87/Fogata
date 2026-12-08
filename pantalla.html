@@ -72,49 +72,64 @@
               </div>
             </div>
 
-            <div class="scr-pick-grid ${teacher ? '' : 'single'}">
-              <form class="card pad scr-code-card" id="f-scr-code">
-                <h2>Proyectar con código</h2>
-                <p class="muted" style="font-size:var(--text-sm)">Escribe el código de 5 dígitos de la sala que deseas proyectar.</p>
-                <div class="fld" style="margin:0">
-                  <label class="f" for="s-code">Código de sala</label>
-                  <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" style="text-align:center;font-size:1.5rem;font-weight:700;letter-spacing:.18em" required>
+            ${teacher ? `
+              <section class="card pad scr-list-card">
+                <div class="sh">
+                  <h2>Tus fogatas listas para proyectar</h2>
+                  <span class="badge ${sessions.length ? '' : 'zero'}">${sessions.length}</span>
                 </div>
-                <button class="btn pri lg full" type="submit">${F.ic('screen')} Proyectar ahora</button>
-              </form>
+                ${sessions.length ? `
+                  <div class="sess-list">
+                    ${sessions.slice(0, 12).map((s) => `
+                      <div class="sess-item">
+                        <span class="code-tag">${F.esc(s.code)}</span>
+                        <div class="s-meta">
+                          <b>${F.esc(s.question)}</b>
+                          <div class="meta-row">
+                            ${s.area ? `<span>${F.esc(s.area)}</span>` : ''}
+                            ${s.group_name ? `<span>${F.esc(s.group_name)}</span>` : ''}
+                            ${s.created_at ? `<span>${new Date(s.created_at).toLocaleDateString('es-MX')}</span>` : ''}
+                          </div>
+                        </div>
+                        <div class="acts">
+                          <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank" rel="noopener">${F.ic('screen')} Abrir pantalla</a>
+                          <a class="btn sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Panel</a>
+                        </div>
+                      </div>`).join('')}
+                  </div>` : `
+                  <div class="empty">
+                    ${F.ic('flame')}
+                    <span>Todavía no tienes fogatas creadas.</span>
+                    <a class="btn pri sm" href="/preparar.html" style="margin-top:6px">${F.ic('plus')} Crear nueva fogata</a>
+                  </div>`}
+              </section>
 
-              ${teacher ? `
-                <section class="card pad scr-list-card">
-                  <div class="sh">
-                    <h2>Tus fogatas listas para proyectar</h2>
-                    <span class="badge ${sessions.length ? '' : 'zero'}">${sessions.length}</span>
+              <details class="scr-other-box">
+                <summary>
+                  <span>${F.ic('screen')} ¿Proyectar una sesión de otra cuenta o docente?</span>
+                  ${F.ic('chev', 'scr-other-chev')}
+                </summary>
+                <form class="scr-other-body" id="f-scr-code">
+                  <p class="muted" style="font-size:var(--text-sm)">Úsalo solo si vas a proyectar una sala creada desde otra cuenta o por otro docente.</p>
+                  <div class="scr-other-row">
+                    <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Código de otra sesión (ej. 48291)" aria-label="Código de otra sesión" style="font-weight:700;letter-spacing:.14em;text-align:center" required>
+                    <button class="btn pri" type="submit">${F.ic('screen')} Abrir pantalla</button>
                   </div>
-                  ${sessions.length ? `
-                    <div class="sess-list">
-                      ${sessions.slice(0, 12).map((s) => `
-                        <div class="sess-item">
-                          <span class="code-tag">${F.esc(s.code)}</span>
-                          <div class="s-meta">
-                            <b>${F.esc(s.question)}</b>
-                            <div class="meta-row">
-                              ${s.area ? `<span>${F.esc(s.area)}</span>` : ''}
-                              ${s.group_name ? `<span>${F.esc(s.group_name)}</span>` : ''}
-                              ${s.created_at ? `<span>${new Date(s.created_at).toLocaleDateString('es-MX')}</span>` : ''}
-                            </div>
-                          </div>
-                          <div class="acts">
-                            <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank" rel="noopener">${F.ic('screen')} Abrir pantalla</a>
-                            <a class="btn sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Panel</a>
-                          </div>
-                        </div>`).join('')}
-                    </div>` : `
-                    <div class="empty">
-                      ${F.ic('flame')}
-                      <span>Todavía no tienes fogatas creadas.</span>
-                      <a class="btn pri sm" href="/preparar.html" style="margin-top:6px">${F.ic('plus')} Crear nueva fogata</a>
-                    </div>`}
-                </section>` : ''}
-            </div>
+                </form>
+              </details>
+            ` : `
+              <div class="scr-pick-grid single">
+                <form class="card pad scr-code-card" id="f-scr-code">
+                  <h2>Proyectar otra sesión con código</h2>
+                  <p class="muted" style="font-size:var(--text-sm)">Si estás en la computadora del proyector sin iniciar sesión, escribe el código de 5 dígitos de la sala.</p>
+                  <div class="fld" style="margin:0">
+                    <label class="f" for="s-code">Código de sala</label>
+                    <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" style="text-align:center;font-size:1.5rem;font-weight:700;letter-spacing:.18em" required>
+                  </div>
+                  <button class="btn pri lg full" type="submit">${F.ic('screen')} Abrir pantalla</button>
+                </form>
+              </div>
+            `}
           </div>`;
 
         F.$('#f-scr-code').addEventListener('submit', (e) => {

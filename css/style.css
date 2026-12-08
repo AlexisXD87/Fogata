@@ -751,6 +751,27 @@ html.is-pwa body.has-sidebar #app-footer{display:none}
 .scr-pick-grid.single{grid-template-columns:minmax(0,440px);justify-content:center}
 .scr-code-card{display:grid;gap:14px}
 .scr-code-card h2{font-size:var(--text-xl)}
+.scr-other-box{
+  margin-top:16px;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r);overflow:hidden;
+}
+.scr-other-box summary{
+  list-style:none;cursor:pointer;padding:13px 18px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font-size:var(--text-sm);font-weight:600;color:var(--mut);
+  user-select:none;transition:background .16s var(--ease),color .16s var(--ease);
+}
+.scr-other-box summary::-webkit-details-marker{display:none}
+.scr-other-box summary:hover{background:var(--bg);color:var(--ink)}
+.scr-other-box summary > span{display:inline-flex;align-items:center;gap:8px}
+.scr-other-chev{transition:transform .2s var(--ease)}
+.scr-other-box[open] .scr-other-chev{transform:rotate(90deg)}
+.scr-other-body{
+  padding:0 18px 18px;border-top:1px solid var(--line);padding-top:14px;
+  display:grid;gap:10px;background:var(--bg);
+}
+.scr-other-row{display:flex;gap:10px;flex-wrap:wrap}
+.scr-other-row input{flex:1 1 220px}
 
 /* ============ PREPARAR / ESPACIO DOCENTE ============ */
 .prep-wrap{max-width:980px;margin:0 auto;padding:30px 20px 64px}
@@ -1161,12 +1182,17 @@ body.student-page{background:var(--bg)}
 }
 
 /* ============ DIÁLOGOS NATIVOS (<dialog>) ============ */
+html:has(dialog[open]),body:has(dialog[open]){
+  overflow:hidden!important;
+  overscroll-behavior:none!important;
+}
 dialog{
   border:1px solid var(--line);border-radius:var(--r-lg);padding:0;
-  width:min(460px,94vw);max-height:90dvh;overflow-y:auto;background:var(--surface);color:var(--ink);
+  width:min(460px,94vw);max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;
+  background:var(--surface);color:var(--ink);
   box-shadow:var(--sh-lg);
 }
-dialog::backdrop{background:rgba(31,25,22,.52);backdrop-filter:blur(3px)}
+dialog::backdrop{background:rgba(31,25,22,.52);backdrop-filter:blur(3px);touch-action:none}
 dialog[open]{animation:dlgIn .22s var(--ease)}
 @keyframes dlgIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
 
