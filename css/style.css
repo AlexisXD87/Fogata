@@ -110,12 +110,12 @@ header.top{
 header.top.scrolled{box-shadow:var(--sh-sm);background:rgba(255,255,255,.94)}
 header.top.is-teacher{background:rgba(255,255,255,.95)}
 .top-in{
-  display:flex;align-items:center;gap:14px;
-  max-width:1160px;margin:0 auto;padding:0 18px;min-height:64px;
+  display:flex;align-items:center;gap:12px;
+  max-width:1160px;width:100%;margin:0 auto;padding:0 18px;min-height:64px;
 }
 .brand{
   display:flex;align-items:center;gap:10px;padding:8px 0;
-  text-decoration:none;color:var(--ink);flex:none;
+  text-decoration:none;color:var(--ink);flex:0 1 auto;min-width:0;
 }
 .brand:hover{text-decoration:none;color:var(--ink)}
 .brand .logo{height:38px;transition:transform .25s var(--ease)}
@@ -817,6 +817,10 @@ dialog[open]{animation:dlgIn .22s var(--ease)}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 
 /* ============ RESPONSIVO REAL (TABLET Y MÓVIL) ============ */
+@media(max-width:1060px){
+  .brand small{display:none}
+  .user-chip,.teacher-chip{max-width:150px}
+}
 @media(max-width:960px){
   .hero .wrap{grid-template-columns:1fr;padding-top:34px;padding-bottom:44px;gap:28px}
   .diag{max-width:340px}
@@ -825,7 +829,6 @@ dialog[open]{animation:dlgIn .22s var(--ease)}
   .mo-panel{grid-template-columns:1fr;gap:16px}
   .dash{grid-template-columns:1fr}
   .tpl-grid{grid-template-columns:1fr 1fr}
-  .brand small{display:none}
   .scr-main{grid-template-columns:1fr}
   .scr-qr{width:10.5em;justify-self:start}
 }

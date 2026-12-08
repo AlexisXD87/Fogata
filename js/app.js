@@ -388,14 +388,19 @@
 
   // Auth Email/Password + Google (cuando esté activo)
   async function getUser() {
-    const { data } = await sb.auth.getUser();
-    currentUser = data?.user || null;
-    if (currentUser) {
-      await syncProfile(currentUser);
-    } else {
-      currentProfile = null;
+    try {
+      const { data: sessData } = await sb.auth.getSession();
+      const sessUser = sessData?.session?.user || null;
+      currentUser = sessUser;
+      if (currentUser) {
+        await syncProfile(currentUser);
+      } else {
+        currentProfile = null;
+      }
+      return currentUser;
+    } catch {
+      return currentUser;
     }
-    return currentUser;
   }
 
   async function signInWithEmail(email, password) {
@@ -913,22 +918,20 @@
 
     if (!authSyncBound) {
       authSyncBound = true;
-      sb.auth.getSession().then(async ({ data }) => {
-        const u = data?.session?.user || null;
-        if (u && (!currentUser || currentUser.id !== u.id)) {
-          currentUser = u;
-          await syncProfile(u);
-          drawHeader();
-        }
-      }).catch(() => {});
-
-      sb.auth.onAuthStateChange(async (_event, session) => {
+      sb.auth.onAuthStateChange((_event, session) => {
         const u = session?.user || null;
-        const changed = (currentUser?.id || null) !== (u?.id || null);
+        const prevId = currentUser?.id || null;
         currentUser = u;
-        if (u) await syncProfile(u);
-        else currentProfile = null;
-        if (changed) drawHeader();
+        if (!u) {
+          currentProfile = null;
+          if (prevId) drawHeader();
+          return;
+        }
+        // Pintar de inmediato con metadata y sincronizar perfil fuera del lock de Supabase Auth
+        if (prevId !== u.id) drawHeader();
+        setTimeout(() => {
+          syncProfile(u).then(() => drawHeader()).catch(() => {});
+        }, 0);
       });
     }
   }

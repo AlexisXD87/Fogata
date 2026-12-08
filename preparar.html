@@ -388,33 +388,42 @@
       });
 
       async function boot() {
-        authSettings = await F.getAuthSettings();
-        user = await F.getUser();
-        if (user) {
-          if (!F.isTeacher()) {
+        try {
+          const [settings, u] = await Promise.all([
+            F.getAuthSettings(),
+            F.getUser()
+          ]);
+          authSettings = settings;
+          user = u;
+          if (user) {
+            if (!F.isTeacher()) {
+              F.renderHeader('preparar');
+              renderStudentBlocked();
+              return;
+            }
             F.renderHeader('preparar');
-            renderStudentBlocked();
-            return;
+            await loadSessions();
+            renderWorkspace();
+          } else if (F.getRole() === 'teacher') {
+            F.renderHeader('preparar');
+            renderWorkspace();
+          } else {
+            renderAuth();
           }
-          F.renderHeader('preparar');
-          await loadSessions();
-          renderWorkspace();
-        } else if (F.getRole() === 'teacher') {
-          F.renderHeader('preparar');
-          renderWorkspace();
-        } else {
+        } catch (err) {
+          console.error(err);
           renderAuth();
         }
       }
 
-      F.sb.auth.onAuthStateChange(async (_event, session) => {
-        if (session?.user && (!user || user.id !== session.user.id)) {
-          user = await F.getUser();
-          if (user && F.isTeacher()) {
-            F.renderHeader('preparar');
+      window.addEventListener('fogata:authchange', async () => {
+        const u = F.getCurrentUser();
+        if (u && (!user || user.id !== u.id)) {
+          user = u;
+          if (F.isTeacher()) {
             await loadSessions();
             renderWorkspace();
-          } else if (user) {
+          } else {
             renderStudentBlocked();
           }
         }
