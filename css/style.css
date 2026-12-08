@@ -99,10 +99,10 @@ img{max-width:100%;display:block}
 [data-reveal]{opacity:0;transform:translateY(14px);transition:opacity .55s var(--ease),transform .55s var(--ease)}
 [data-reveal].in{opacity:1;transform:none}
 
-/* ============ BARRA SUPERIOR DINÁMICA ============ */
+/* ============ BARRA SUPERIOR FIJA Y DINÁMICA ============ */
+#app-header{position:sticky;top:0;z-index:40}
 header.top{
-  position:sticky;top:0;z-index:30;
-  background:rgba(251,248,243,.9);
+  background:rgba(251,248,243,.94);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border-bottom:1px solid var(--line);
   transition:box-shadow .25s var(--ease),background .25s var(--ease);
@@ -409,29 +409,38 @@ footer.foot .logo{height:58px}
 
 /* ============ SIDEBAR Y SHELL DOCENTE ============ */
 body.has-sidebar .top-in{max-width:100%;padding:0 20px}
-.sb-toggle-btn{display:none;flex:none;padding:6px 8px}
+body.has-sidebar header.top nav.nav{display:none}
+body.has-sidebar .nav-auth{margin-left:auto;border-left:0;padding-left:0}
+body.has-sidebar .sb-toggle-btn:not([hidden]){display:inline-flex}
+.sb-toggle-btn{display:none;flex:none;padding:6px 9px}
 .nav-inst-btn{color:var(--red-d)}
 .nav-inst-btn:hover{background:var(--red-s);color:var(--red-d)}
 
 .teacher-shell{
-  display:grid;grid-template-columns:296px minmax(0,1fr);
+  display:grid;grid-template-columns:288px minmax(0,1fr);
   flex:1;align-items:start;
+  transition:grid-template-columns .24s var(--ease);
 }
 .teacher-shell.no-sb{display:block}
+body.sb-collapsed .teacher-shell{grid-template-columns:0px minmax(0,1fr)}
 .t-main{min-width:0;width:100%}
 .doc-wrap{max-width:1180px;margin:0 auto;padding:24px 24px 60px}
 
 .t-sidebar{
-  position:sticky;top:65px;height:calc(100dvh - 65px);
+  position:sticky;top:69px;height:calc(100dvh - 69px);
   background:var(--surface);border-right:1px solid var(--line);
   display:flex;flex-direction:column;overflow:hidden;
   z-index:20;
+  transition:transform .24s var(--ease),opacity .2s var(--ease);
+}
+body.sb-collapsed .t-sidebar{
+  transform:translateX(-100%);opacity:0;pointer-events:none;border-right-color:transparent;
 }
 .t-sb-head{
   padding:14px 12px 12px;border-bottom:1px solid var(--line);
   display:flex;align-items:center;gap:8px;flex:none;
 }
-.t-sb-close{display:none;flex:none}
+.t-sb-close{display:inline-flex;flex:none}
 .t-sb-nav{
   padding:10px 8px;display:grid;gap:2px;
   border-bottom:1px solid var(--line);flex:none;
@@ -1023,14 +1032,15 @@ dialog[open]{animation:dlgIn .22s var(--ease)}
   .user-chip,.teacher-chip{max-width:150px}
 }
 @media(max-width:1024px){
-  .teacher-shell{display:block}
+  .teacher-shell,body.sb-collapsed .teacher-shell{display:block}
   .sb-toggle-btn:not([hidden]){display:inline-flex}
   .mobile-hist-btn{display:inline-flex}
   .t-sb-close{display:inline-flex}
-  .t-sidebar{
+  .t-sidebar,body.sb-collapsed .t-sidebar{
     position:fixed;top:0;left:0;bottom:0;
     width:min(320px,88vw);height:100dvh;
-    z-index:60;transform:translateX(-105%);
+    z-index:60;transform:translateX(-105%);opacity:1;
+    pointer-events:auto;border-right:1px solid var(--line);
     transition:transform .26s var(--ease);
     box-shadow:var(--sh-lg);
   }

@@ -1046,15 +1046,43 @@
     if (getLastRoom() === item.code) setLastRoom('');
   }
 
-  // Sidebar compartida del espacio docente (Accesos + Historial + Instalar app)
+  // Sidebar compartida del espacio docente (Accesos + Historial)
+  const SB_COLLAPSE_KEY = 'fogata-sb-collapsed-v1';
   let sidebarDrawerOpen = false;
+  let sidebarCollapsed = false;
+  try { sidebarCollapsed = localStorage.getItem(SB_COLLAPSE_KEY) === '1'; } catch {}
   let sidebarDeleteDlg = null;
 
-  function setSidebarOpen(open) {
-    sidebarDrawerOpen = Boolean(open);
-    document.body.classList.toggle('sb-open', sidebarDrawerOpen);
+  function isDesktopSidebar() {
+    return window.innerWidth > 1024;
+  }
+
+  function syncSidebarToggleBtn() {
     const btn = $('#nav-sb-toggle');
-    if (btn) btn.setAttribute('aria-expanded', String(sidebarDrawerOpen));
+    if (!btn) return;
+    const expanded = isDesktopSidebar() ? !sidebarCollapsed : sidebarDrawerOpen;
+    btn.setAttribute('aria-expanded', String(expanded));
+    btn.title = expanded ? 'Ocultar menú lateral' : 'Mostrar menú lateral';
+  }
+
+  function setSidebarOpen(open) {
+    if (isDesktopSidebar()) {
+      sidebarCollapsed = !open;
+      try { localStorage.setItem(SB_COLLAPSE_KEY, sidebarCollapsed ? '1' : '0'); } catch {}
+      document.body.classList.toggle('sb-collapsed', sidebarCollapsed);
+    } else {
+      sidebarDrawerOpen = Boolean(open);
+      document.body.classList.toggle('sb-open', sidebarDrawerOpen);
+    }
+    syncSidebarToggleBtn();
+  }
+
+  function toggleSidebar() {
+    if (isDesktopSidebar()) {
+      setSidebarOpen(sidebarCollapsed);
+    } else {
+      setSidebarOpen(!sidebarDrawerOpen);
+    }
   }
 
   function ensureSidebarDeleteDialog() {
@@ -1096,7 +1124,9 @@
     if (!slot) return { refresh: async () => {} };
 
     document.body.classList.add('has-sidebar');
+    document.body.classList.toggle('sb-collapsed', sidebarCollapsed);
     if ($('#nav-sb-toggle')) $('#nav-sb-toggle').hidden = false;
+    syncSidebarToggleBtn();
 
     let backdrop = $('#t-sb-backdrop');
     if (!backdrop) {
@@ -1104,7 +1134,11 @@
       backdrop.id = 't-sb-backdrop';
       backdrop.className = 't-sb-backdrop';
       document.body.appendChild(backdrop);
-      backdrop.addEventListener('click', () => setSidebarOpen(false));
+      backdrop.addEventListener('click', () => {
+        sidebarDrawerOpen = false;
+        document.body.classList.remove('sb-open');
+        syncSidebarToggleBtn();
+      });
     }
 
     let sessions = Array.isArray(opts.sessions) ? opts.sessions : [];
@@ -1139,23 +1173,17 @@
       slot.innerHTML = `
         <div class="t-sb-head">
           <a class="btn pri full" href="/preparar.html" id="sb-new-btn">${ic('plus')} Nueva fogata</a>
-          <button type="button" class="btn sm ghost t-sb-close" id="sb-close" aria-label="Cerrar menú">${ic('x')}</button>
+          <button type="button" class="btn sm ghost t-sb-close" id="sb-close" title="Ocultar menú lateral" aria-label="Ocultar menú lateral">${ic('x')}</button>
         </div>
 
         <nav class="t-sb-nav" aria-label="Accesos docentes">
           <div class="t-sb-lbl">Accesos</div>
-          <a class="t-sb-link ${active === 'preparar' ? 'on' : ''}" href="/preparar.html">
-            ${ic('flame')}<span>Nueva fogata</span>
-          </a>
           ${activeRoom ? `
             <a class="t-sb-link ${active === 'docente' ? 'on' : ''}" href="${teacherUrl(activeRoom)}">
               ${ic('sliders')}<span>Panel en vivo</span><em class="t-sb-code">${esc(activeRoom)}</em>
             </a>` : ''}
-          <a class="t-sb-link" href="${activeRoom ? screenUrl(activeRoom) : '/pantalla.html'}" ${activeRoom ? 'target="_blank" rel="noopener"' : ''}>
-            ${ic('screen')}<span>Proyectar pantalla</span>${activeRoom ? `<em class="t-sb-code">${esc(activeRoom)}</em>` : ''}
-          </a>
           <a class="t-sb-link" href="/pantalla.html">
-            ${ic('expand')}<span>Elegir sala a proyectar</span>
+            ${ic('screen')}<span>Proyector</span>
           </a>
           <a class="t-sb-link" href="${activeRoom ? studentUrl(activeRoom) : '/estudiante.html'}" target="_blank" rel="noopener">
             ${ic('phone')}<span>Vista estudiante</span>
@@ -1207,23 +1235,15 @@
               <span>Modo rápido en este navegador.</span>
               <button type="button" class="btn sm full" id="sb-mk-acc">${ic('user')} Crear cuenta para guardar</button>
             </div>` : ''}
-        </div>
-
-        <div class="t-sb-foot">
-          ${installed ? '' : `
-            <button type="button" class="btn sm full ${deferredInstallPrompt ? 'pri' : ''}" id="sb-install">
-              ${ic('download')} ${deferredInstallPrompt ? 'Instalar app' : 'Descargar app'}
-            </button>`}
         </div>`;
 
       $('#sb-close', slot)?.addEventListener('click', () => setSidebarOpen(false));
-      $('#sb-install', slot)?.addEventListener('click', () => triggerInstall());
       $('#sb-mk-acc', slot)?.addEventListener('click', () => openLoginModal({ tab: 'signup', role: 'teacher' }));
 
       if (active === 'preparar' && opts.onNewClick) {
         $('#sb-new-btn', slot)?.addEventListener('click', (e) => {
           e.preventDefault();
-          setSidebarOpen(false);
+          if (!isDesktopSidebar()) setSidebarOpen(false);
           opts.onNewClick();
         });
       }
@@ -1352,7 +1372,7 @@
 <div class="stripe"></div>
 <header class="top ${teacherMode ? 'is-teacher' : ''}" id="site-header">
   <div class="top-in">
-    <button type="button" class="btn sm ghost sb-toggle-btn" id="nav-sb-toggle" aria-label="Abrir menú lateral e historial" aria-expanded="${sidebarDrawerOpen}" ${hasSidebar ? '' : 'hidden'}>${ic('menu')}</button>
+    <button type="button" class="btn sm ghost sb-toggle-btn" id="nav-sb-toggle" title="Mostrar u ocultar menú lateral" aria-label="Mostrar u ocultar menú lateral" aria-expanded="${isDesktopSidebar() ? !sidebarCollapsed : sidebarDrawerOpen}" ${hasSidebar ? '' : 'hidden'}>${ic('panel')}</button>
     <a class="brand" href="${brandHref}">
       <span class="logo" aria-hidden="true"></span>
       <span class="brand-txt">
@@ -1367,7 +1387,8 @@
   </div>
 </header>`;
 
-    $('#nav-sb-toggle', slot)?.addEventListener('click', () => setSidebarOpen(!sidebarDrawerOpen));
+    $('#nav-sb-toggle', slot)?.addEventListener('click', () => toggleSidebar());
+    syncSidebarToggleBtn();
     $('#nav-install', slot)?.addEventListener('click', () => triggerInstall());
     $('#nav-signin', slot)?.addEventListener('click', () => openLoginModal({ tab: 'login' }));
     $('#nav-signout', slot)?.addEventListener('click', async () => {
@@ -1487,6 +1508,7 @@
     deleteTeacherSession,
     mountTeacherSidebar,
     setSidebarOpen,
+    toggleSidebar,
     isAppInstalled,
     triggerInstall,
     openInstallModal,

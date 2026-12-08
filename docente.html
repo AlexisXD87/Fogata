@@ -74,11 +74,65 @@
       let tickets = [];
       let presence = { screens: 0, students: 0 };
       let synthTimer = null;
+      let synthDirty = false;
+      let synthSaving = false;
+      let synthSeq = 0;
+
+      function readSynthesisFromDom() {
+        if (!session) return {};
+        const syn = Object.assign({}, session.synthesis || {});
+        const fields = F.$$('[data-r]', main);
+        if (fields.length) {
+          fields.forEach((el) => { syn[el.dataset.r] = el.value; });
+          session.synthesis = syn;
+        }
+        return syn;
+      }
+
+      function setSynthStatus(txt) {
+        const el = F.$('#synth-status');
+        if (el) el.textContent = txt;
+      }
+
+      async function saveSynthesis() {
+        if (!session) return;
+        clearTimeout(synthTimer);
+        synthTimer = null;
+        const syn = readSynthesisFromDom();
+        const mySeq = ++synthSeq;
+        synthSaving = true;
+        setSynthStatus('Guardando...');
+        const { error } = await F.sb.from('sessions').update({ synthesis: syn }).eq('id', session.id);
+        if (mySeq === synthSeq) {
+          synthSaving = false;
+          if (error) {
+            console.error(error);
+            setSynthStatus('Error al guardar');
+            F.toast('No se pudo guardar la síntesis');
+          } else {
+            synthDirty = false;
+            setSynthStatus('Guardado · Se proyecta en el paso 4');
+          }
+        }
+      }
 
       async function patchSession(patch) {
-        Object.assign(session, patch);
+        const syn = readSynthesisFromDom();
+        const fullPatch = Object.assign({}, patch);
+        if (synthDirty || synthTimer) {
+          clearTimeout(synthTimer);
+          synthTimer = null;
+          fullPatch.synthesis = syn;
+        }
+        Object.assign(session, fullPatch);
+        const mySeq = fullPatch.synthesis ? ++synthSeq : synthSeq;
+        if (fullPatch.synthesis) synthSaving = true;
         render(false);
-        const { error } = await F.sb.from('sessions').update(patch).eq('id', session.id);
+        const { error } = await F.sb.from('sessions').update(fullPatch).eq('id', session.id);
+        if (fullPatch.synthesis && mySeq === synthSeq) {
+          synthSaving = false;
+          if (!error) synthDirty = false;
+        }
         if (error) {
           console.error(error);
           F.toast('Sin permiso o error de conexión');
@@ -301,7 +355,7 @@
 
             <div class="col">
               <section class="card pad">
-                <div class="sh"><h2>Síntesis en vivo</h2><span class="muted" style="font-size:var(--text-xs)">Se proyecta en el paso 4</span></div>
+                <div class="sh"><h2>Síntesis en vivo</h2><span class="muted" id="synth-status" style="font-size:var(--text-xs)">Se proyecta en el paso 4</span></div>
                 ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => `
                   <div class="rf" style="--c:${col}">
                     <label for="r-${k}"><span class="rf-dot"></span>${lbl}</label>
@@ -390,10 +444,18 @@
         const syn = Object.assign({}, session.synthesis || {});
         syn[t.dataset.r] = t.value;
         session.synthesis = syn;
+        synthDirty = true;
+        synthSeq++;
+        setSynthStatus('Guardando...');
         clearTimeout(synthTimer);
-        synthTimer = setTimeout(() => {
-          F.sb.from('sessions').update({ synthesis: syn }).eq('id', session.id);
-        }, 450);
+        synthTimer = setTimeout(() => { saveSynthesis(); }, 400);
+      });
+
+      document.addEventListener('focusout', (e) => {
+        const t = e.target;
+        if (t?.dataset?.r && synthDirty) {
+          saveSynthesis();
+        }
       });
 
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
@@ -429,7 +491,10 @@
 
         F.subscribeRoom(session, 'teacher', {
           onSession: (next) => {
+            const editingSynth = synthDirty || synthSaving || Boolean(document.activeElement?.dataset?.r);
+            const localSyn = editingSynth ? readSynthesisFromDom() : null;
             session = next;
+            if (localSyn) session.synthesis = localSyn;
             render(false);
           },
           onItemsChange: async () => {
