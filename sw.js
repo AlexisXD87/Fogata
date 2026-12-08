@@ -1,4 +1,4 @@
-const CACHE = 'fogata-pwa-v13';
+const CACHE = 'fogata-pwa-v14';
 const SHELL = [
   '/',
   '/index.html',

@@ -950,7 +950,7 @@ html.is-pwa body.has-sidebar #app-footer{display:none}
 
 /* ============ PANTALLA CENTRAL (PROYECTOR) ============ */
 body.screen-page{background:var(--bg)}
-.scr{position:relative;background:var(--bg);font-size:clamp(16px,.95vw + 8px,26px);padding:1.2em 1.8em 2.8em;min-height:100dvh}
+.scr{position:relative;background:var(--bg);font-size:clamp(16px,.95vw + 8px,26px);padding:1.2em 1.8em 6.5em;min-height:100dvh}
 .scr-top{display:flex;align-items:center;justify-content:space-between;gap:.8em 1.2em;flex-wrap:wrap;padding-bottom:.9em;border-bottom:1px solid var(--line)}
 .sess-lbl{font:600 .76em var(--sans);color:var(--ink);display:flex;align-items:center;gap:.65em;flex-wrap:wrap}
 .sess-lbl .code-tag{font-size:.9em}
@@ -1342,7 +1342,7 @@ dialog[open]{animation:dlgIn .22s var(--ease)}
   .mo-panel{padding:18px}
   .mrow{gap:4px}
   .ms{font-size:.7rem;padding:8px 2px}
-  .scr{padding:1em 1em 2.6em}
+  .scr{padding:1em 1em 6em}
   .join-row{flex-direction:column}
   .join-row .btn{width:100%}
   .sess-item{align-items:flex-start}
