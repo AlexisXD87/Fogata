@@ -240,7 +240,7 @@
       async function reloadAll() {
         const s = await F.fetchSessionByCode(code);
         if (!s) {
-          main.innerHTML = `<div class="empty"><h1>Sala ${F.esc(code)} no encontrada</h1><a class="btn pri" href="/preparar.html">Volver a mis fogatas</a></div>`;
+          main.innerHTML = `<div class="empty"><h1>Sala ${F.esc(code)} no encontrada</h1><a class="btn pri" href="/preparar.html">Volver a crear fogata</a></div>`;
           return false;
         }
         session = s;
@@ -355,7 +355,7 @@
 
         main.innerHTML = `
           <div class="doc-back-row">
-            <a class="btn sm ghost" href="/preparar.html">${F.ic('back')} Regresar a mis fogatas</a>
+            <a class="btn sm ghost" href="/preparar.html">${F.ic('back')} Regresar a crear fogata</a>
           </div>
           <div class="dh">
             <div>

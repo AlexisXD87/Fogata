@@ -1677,12 +1677,12 @@
     const hasSidebar = document.body.classList.contains('has-sidebar');
     const installed = isAppInstalled();
 
-    // Navbar consistente entre Inicio, Mis fogatas, Panel en vivo y Acuerdos (sin saltos bruscos)
+    // Navbar consistente entre Inicio, Crear fogata, Panel en vivo y Acuerdos (sin saltos bruscos)
     let links;
     if (teacherMode) {
       links = [
         ['inicio', '/index.html', 'Inicio', 'home', false],
-        ['preparar', '/preparar.html', 'Mis fogatas', 'flame', false],
+        ['preparar', '/preparar.html', 'Crear fogata', 'flame', false],
         ['pantalla', '/pantalla.html', 'Proyector', 'screen', false],
         ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield', false]
       ];

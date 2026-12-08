@@ -83,7 +83,7 @@
         const teacher = F.isTeacher();
         const studentName = signedIn ? F.getDisplayName() : '';
         const backHref = teacher ? '/preparar.html' : '/index.html';
-        const backLabel = teacher ? 'Regresar a mis fogatas' : 'Regresar al inicio';
+        const backLabel = teacher ? 'Regresar a crear fogata' : 'Regresar al inicio';
         root.innerHTML = `
           <div style="margin:auto 0;padding:12px 0 24px">
             <div class="doc-back-row">
@@ -100,7 +100,7 @@
               <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
               <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--line)">
                 ${signedIn
-                  ? `${teacher ? `<a class="btn sm" href="/preparar.html">${F.ic('sliders')} Ir a mis fogatas</a>` : ''}
+                  ? `${teacher ? `<a class="btn sm" href="/preparar.html">${F.ic('flame')} Crear fogata</a>` : ''}
                      <button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
                   : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Iniciar sesión o crear cuenta</button>`}
               </div>

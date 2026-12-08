@@ -43,7 +43,7 @@
       F.renderFooter();
       function renderBack() {
         const teacher = F.isTeacher();
-        F.$('#ac-back').innerHTML = `<a class="btn sm ghost" href="${teacher ? '/preparar.html' : '/index.html'}">${F.ic('back')} ${teacher ? 'Regresar a mis fogatas' : 'Regresar al inicio'}</a>`;
+        F.$('#ac-back').innerHTML = `<a class="btn sm ghost" href="${teacher ? '/preparar.html' : '/index.html'}">${F.ic('back')} ${teacher ? 'Regresar a crear fogata' : 'Regresar al inicio'}</a>`;
       }
       renderBack();
       window.addEventListener('fogata:authchange', renderBack);
