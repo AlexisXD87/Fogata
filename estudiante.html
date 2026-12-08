@@ -77,7 +77,7 @@
         root.innerHTML = `
           <div style="margin:auto 0;padding:20px 0">
             <form class="card pad" id="f-code" style="display:grid;gap:14px;text-align:center">
-              <span class="logo" style="height:60px;margin:0 auto" aria-hidden="true"></span>
+              <a href="/index.html" aria-label="Inicio" style="margin:0 auto"><span class="logo" style="height:60px" aria-hidden="true"></span></a>
               <h1>Entrar a la fogata</h1>
               <p class="muted">${studentName ? `Hola, ${F.esc(studentName)}. Escribe el código de la sala.` : 'Escribe el código que aparece en la pantalla del salón.'}</p>
               <label class="f" for="in-code" style="text-align:left;margin-bottom:-6px">Código de sala</label>
@@ -89,8 +89,6 @@
                 ${u
                   ? `<button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
                   : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Crear cuenta o iniciar sesión</button>`}
-                ${!F.isAppInstalled() ? `<button type="button" class="btn ghost sm" id="b-st-inst">${F.ic('download')} Instalar app</button>` : ''}
-                <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
               </div>
             </form>
           </div>`;
@@ -102,7 +100,6 @@
           window.location.href = `/estudiante.html?s=${encodeURIComponent(c)}`;
         });
         F.$('#b-st-acc')?.addEventListener('click', () => F.openLoginModal({ tab: 'signup', role: 'student' }));
-        F.$('#b-st-inst')?.addEventListener('click', () => F.triggerInstall());
         F.$('#b-st-out')?.addEventListener('click', async () => {
           await F.signOut();
           renderCodePrompt();
@@ -145,7 +142,7 @@
           <div class="st-head">
             <a href="/index.html" aria-label="Inicio"><span class="logo" aria-hidden="true"></span></a>
             <div class="st-title">
-              <b>La pantalla como fogata</b>
+              <b>Fogata</b>
               <div class="st-meta">
                 <span>Sala ${F.esc(session.code)}</span>
                 ${alias ? `<span>${F.esc(alias)}</span>` : ''}

@@ -989,7 +989,7 @@
             <span class="tag ok">Tu dispositivo</span>
           </div>
           <ol class="inst-steps">
-            ${current.steps.map((s) => `<li>${s}</li>`).join('')}
+            ${current.steps.map((s) => `<li><span>${s}</span></li>`).join('')}
           </ol>
         </div>
 
@@ -1046,9 +1046,10 @@
     if (getLastRoom() === item.code) setLastRoom('');
   }
 
-  // Sidebar compartida del espacio docente (Accesos + Historial)
+  // Sidebar compartida del espacio docente (Accesos + Historial) y menú móvil
   const SB_COLLAPSE_KEY = 'fogata-sb-collapsed-v1';
   let sidebarDrawerOpen = false;
+  let mobileNavOpen = false;
   let sidebarCollapsed = false;
   try { sidebarCollapsed = localStorage.getItem(SB_COLLAPSE_KEY) === '1'; } catch {}
   let sidebarDeleteDlg = null;
@@ -1063,6 +1064,19 @@
     const expanded = isDesktopSidebar() ? !sidebarCollapsed : sidebarDrawerOpen;
     btn.setAttribute('aria-expanded', String(expanded));
     btn.title = expanded ? 'Ocultar menú lateral' : 'Mostrar menú lateral';
+  }
+
+  function setMobileNavOpen(open) {
+    mobileNavOpen = Boolean(open);
+    document.body.classList.toggle('m-nav-open', mobileNavOpen);
+    const btn = $('#nav-menu-toggle');
+    if (btn) btn.setAttribute('aria-expanded', String(mobileNavOpen));
+    const drawer = $('#m-nav-drawer');
+    if (drawer) drawer.setAttribute('aria-hidden', String(!mobileNavOpen));
+  }
+
+  function toggleMobileNav() {
+    setMobileNavOpen(!mobileNavOpen);
   }
 
   function setSidebarOpen(open) {
@@ -1235,10 +1249,36 @@
               <span>Modo rápido en este navegador.</span>
               <button type="button" class="btn sm full" id="sb-mk-acc">${ic('user')} Crear cuenta para guardar</button>
             </div>` : ''}
+        </div>
+        <div class="t-sb-foot t-sb-foot-mobile">
+          ${!installed ? `
+            <button type="button" class="btn sm ${deferredInstallPrompt ? 'pri' : ''} full" id="sb-install">
+              ${ic('download')} ${deferredInstallPrompt ? 'Instalar app' : 'Instalar como app'}
+            </button>` : ''}
+          <div class="m-nav-user">
+            ${ic('user')}
+            <div class="m-nav-user-txt">
+              <b>${esc(getDisplayName(u, currentProfile))}</b>
+              <small>${u ? 'Cuenta docente' : 'Modo docente rápido'}</small>
+            </div>
+          </div>
+          <button type="button" class="btn sm danger full" id="sb-signout">${ic('logout')} Cerrar sesión</button>
         </div>`;
 
       $('#sb-close', slot)?.addEventListener('click', () => setSidebarOpen(false));
-      $('#sb-mk-acc', slot)?.addEventListener('click', () => openLoginModal({ tab: 'signup', role: 'teacher' }));
+      $('#sb-mk-acc', slot)?.addEventListener('click', () => {
+        setSidebarOpen(false);
+        openLoginModal({ tab: 'signup', role: 'teacher' });
+      });
+      $('#sb-install', slot)?.addEventListener('click', () => {
+        setSidebarOpen(false);
+        triggerInstall();
+      });
+      $('#sb-signout', slot)?.addEventListener('click', async () => {
+        setSidebarOpen(false);
+        await signOut();
+        window.location.href = '/index.html';
+      });
 
       if (active === 'preparar' && opts.onNewClick) {
         $('#sb-new-btn', slot)?.addEventListener('click', (e) => {
@@ -1315,6 +1355,27 @@
   }
 
   // Barra superior dinámica según rol (Visitante / Estudiante con cuenta / Docente completo)
+  function ensureMobileNavNodes() {
+    let backdrop = $('#m-nav-backdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'm-nav-backdrop';
+      backdrop.className = 'm-nav-backdrop';
+      document.body.appendChild(backdrop);
+      backdrop.addEventListener('click', () => setMobileNavOpen(false));
+    }
+    let drawer = $('#m-nav-drawer');
+    if (!drawer) {
+      drawer = document.createElement('aside');
+      drawer.id = 'm-nav-drawer';
+      drawer.className = 'm-nav-drawer';
+      drawer.setAttribute('aria-label', 'Menú de navegación');
+      drawer.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(drawer);
+    }
+    return { backdrop, drawer };
+  }
+
   function drawHeader() {
     const slot = $('#app-header');
     if (!slot) return;
@@ -1328,22 +1389,20 @@
     let links;
     if (teacherMode) {
       links = [
-        ['preparar', '/preparar.html', 'Mis fogatas'],
-        ...(lastRoom ? [['docente', `/docente.html?s=${encodeURIComponent(lastRoom)}`, `Sala ${lastRoom}`]] : []),
-        ['pantalla', '/pantalla.html', 'Proyector'],
-        ['acuerdos', '/acuerdos.html', 'Acuerdos']
+        ['preparar', '/preparar.html', 'Mis fogatas', 'flame'],
+        ...(lastRoom ? [['docente', `/docente.html?s=${encodeURIComponent(lastRoom)}`, `Sala ${lastRoom}`, 'sliders']] : []),
+        ['pantalla', '/pantalla.html', 'Proyector', 'screen'],
+        ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield']
       ];
     } else {
       links = [
-        ['inicio', '/index.html', 'Inicio'],
-        ['estudiante', '/estudiante.html', 'Participar'],
-        ['acuerdos', '/acuerdos.html', 'Acuerdos']
+        ['inicio', '/index.html', 'Inicio', 'home'],
+        ['estudiante', '/estudiante.html', 'Participar', 'phone'],
+        ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield']
       ];
     }
 
     const displayName = getDisplayName(currentUser, currentProfile);
-    const avatar = currentUser?.user_metadata?.avatar_url;
-    const initials = displayName.trim().slice(0, 2).toUpperCase();
 
     const installBtnHtml = !installed
       ? `<button type="button" class="btn sm ${deferredInstallPrompt ? 'pri' : 'ghost nav-inst-btn'}" id="nav-install" title="Instalar app en tu dispositivo">${ic('download')}<span>${deferredInstallPrompt ? 'Instalar' : 'App'}</span></button>`
@@ -1353,10 +1412,10 @@
     if (teacherMode || signedInStudent) {
       authHtml = `<div class="nav-auth">
         ${installBtnHtml}
-        <div class="user-chip ${signedInStudent ? 'stu' : ''}" title="${esc(displayName)}">
-          <span class="av-sm">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials)}</span>
+        <button type="button" class="user-chip ${signedInStudent ? 'stu' : ''}" id="nav-user-chip" title="${esc(displayName)}" aria-label="Cuenta de ${esc(displayName)}">
+          ${ic('user')}
           <span>${esc(displayName)}</span>
-        </div>
+        </button>
         <button type="button" class="btn sm ghost" id="nav-signout" title="Cerrar sesión">${ic('logout')} Salir</button>
       </div>`;
     } else {
@@ -1372,11 +1431,15 @@
 <div class="stripe"></div>
 <header class="top ${teacherMode ? 'is-teacher' : ''}" id="site-header">
   <div class="top-in">
-    <button type="button" class="btn sm ghost sb-toggle-btn" id="nav-sb-toggle" title="Mostrar u ocultar menú lateral" aria-label="Mostrar u ocultar menú lateral" aria-expanded="${isDesktopSidebar() ? !sidebarCollapsed : sidebarDrawerOpen}" ${hasSidebar ? '' : 'hidden'}>${ic('panel')}</button>
+    <button type="button" class="btn sm ghost sb-toggle-btn" id="nav-sb-toggle" title="Mostrar u ocultar menú lateral" aria-label="Menú lateral" aria-expanded="${isDesktopSidebar() ? !sidebarCollapsed : sidebarDrawerOpen}" ${hasSidebar ? '' : 'hidden'}>
+      <span class="ic-desktop">${ic('panel')}</span>
+      <span class="ic-mobile">${ic('menu')}</span>
+    </button>
+    <button type="button" class="btn sm ghost nav-menu-btn" id="nav-menu-toggle" title="Abrir menú" aria-label="Abrir menú" aria-controls="m-nav-drawer" aria-expanded="${mobileNavOpen}">${ic('menu')}</button>
     <a class="brand" href="${brandHref}">
       <span class="logo" aria-hidden="true"></span>
       <span class="brand-txt">
-        <b>La pantalla como fogata</b>
+        <b><span class="brand-full">La pantalla como fogata</span><span class="brand-short">Fogata</span></b>
         <small>ENS «Profr. José E. Medrano R.»</small>
       </span>
     </a>
@@ -1387,11 +1450,80 @@
   </div>
 </header>`;
 
+    // Drawer de navegación móvil (páginas sin sidebar docente)
+    const { drawer } = ensureMobileNavNodes();
+    drawer.innerHTML = `
+      <div class="m-nav-head">
+        <a class="m-nav-brand" href="${brandHref}">
+          <span class="logo" aria-hidden="true"></span>
+          <span>
+            <b>Fogata</b>
+            <small>INNOVA ENSECH 2026</small>
+          </span>
+        </a>
+        <button type="button" class="btn sm ghost m-nav-close" id="m-nav-close" aria-label="Cerrar menú">${ic('x')}</button>
+      </div>
+      <nav class="m-nav-links" aria-label="Navegación móvil">
+        <div class="t-sb-lbl">Navegación</div>
+        ${links.map(([k, href, lbl, iconName]) => `
+          <a class="m-nav-link ${k === currentNavActive ? 'on' : ''}" href="${href}"${k === currentNavActive ? ' aria-current="page"' : ''}>
+            ${ic(iconName)}
+            <span>${esc(lbl)}</span>
+          </a>`).join('')}
+      </nav>
+      <div class="m-nav-foot">
+        ${!installed ? `
+          <button type="button" class="btn sm ${deferredInstallPrompt ? 'pri' : ''} full" id="m-nav-install">
+            ${ic('download')} ${deferredInstallPrompt ? 'Instalar app' : 'Instalar como app'}
+          </button>` : ''}
+        ${(teacherMode || signedInStudent) ? `
+          <div class="m-nav-user">
+            ${ic('user')}
+            <div class="m-nav-user-txt">
+              <b>${esc(displayName)}</b>
+              <small>${teacherMode ? (currentUser ? 'Cuenta docente' : 'Modo docente rápido') : 'Estudiante'}</small>
+            </div>
+          </div>
+          <button type="button" class="btn sm danger full" id="m-nav-signout">${ic('logout')} Cerrar sesión</button>
+        ` : `
+          <div class="m-nav-auth-btns">
+            <button type="button" class="btn pri full" id="m-nav-signin">${ic('user')} Iniciar sesión</button>
+            <button type="button" class="btn full" id="m-nav-signup">Crear cuenta</button>
+          </div>
+        `}
+      </div>`;
+
     $('#nav-sb-toggle', slot)?.addEventListener('click', () => toggleSidebar());
+    $('#nav-menu-toggle', slot)?.addEventListener('click', () => toggleMobileNav());
     syncSidebarToggleBtn();
     $('#nav-install', slot)?.addEventListener('click', () => triggerInstall());
     $('#nav-signin', slot)?.addEventListener('click', () => openLoginModal({ tab: 'login' }));
+    $('#nav-user-chip', slot)?.addEventListener('click', () => {
+      if (window.innerWidth <= 768) {
+        if (document.body.classList.contains('has-sidebar')) toggleSidebar();
+        else toggleMobileNav();
+      }
+    });
     $('#nav-signout', slot)?.addEventListener('click', async () => {
+      await signOut();
+      window.location.href = '/index.html';
+    });
+
+    $('#m-nav-close', drawer)?.addEventListener('click', () => setMobileNavOpen(false));
+    $('#m-nav-install', drawer)?.addEventListener('click', () => {
+      setMobileNavOpen(false);
+      triggerInstall();
+    });
+    $('#m-nav-signin', drawer)?.addEventListener('click', () => {
+      setMobileNavOpen(false);
+      openLoginModal({ tab: 'login' });
+    });
+    $('#m-nav-signup', drawer)?.addEventListener('click', () => {
+      setMobileNavOpen(false);
+      openLoginModal({ tab: 'signup', role: 'student' });
+    });
+    $('#m-nav-signout', drawer)?.addEventListener('click', async () => {
+      setMobileNavOpen(false);
       await signOut();
       window.location.href = '/index.html';
     });
@@ -1415,6 +1547,20 @@
       }, { passive: true });
       window.addEventListener('fogata:installready', () => {
         if (currentNavActive) drawHeader();
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (mobileNavOpen) setMobileNavOpen(false);
+          if (sidebarDrawerOpen) setSidebarOpen(false);
+        }
+      });
+      window.addEventListener('resize', () => {
+        if (window.innerWidth > 768 && mobileNavOpen) setMobileNavOpen(false);
+        if (window.innerWidth > 1024 && sidebarDrawerOpen) {
+          sidebarDrawerOpen = false;
+          document.body.classList.remove('sb-open');
+          syncSidebarToggleBtn();
+        }
       });
     }
 
