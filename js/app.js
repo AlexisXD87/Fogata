@@ -285,6 +285,27 @@
     return isTeacher(user, profile) ? 'Docente' : 'Estudiante';
   }
 
+  function cleanNameParts(name) {
+    const prefixes = /^(profr?a?\.?|mtro\.?|mtra\.?|lic\.?|ing\.?|dra?\.?)$/i;
+    const raw = String(name || '').trim().split(/\s+/).filter(Boolean);
+    const stripped = raw.filter((w, idx) => !(idx === 0 && raw.length > 1 && prefixes.test(w)));
+    return stripped.length ? stripped : raw;
+  }
+
+  function getFirstName(name) {
+    const parts = cleanNameParts(name);
+    if (!parts.length) return 'Usuario';
+    const first = parts[0];
+    return first.charAt(0).toUpperCase() + first.slice(1);
+  }
+
+  function getInitials(name) {
+    const parts = cleanNameParts(name);
+    if (!parts.length) return 'U';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
   // Detectar qué proveedores están activos en Supabase (evita mostrar Google si está apagado)
   function getAuthSettings() {
     if (!authSettingsPromise) {
@@ -1434,17 +1455,24 @@
           )
         : sessions;
 
+      const displayName = getDisplayName(u, currentProfile);
+      const initials = getInitials(displayName);
+
       slot.innerHTML = `
         <div class="t-sb-head">
-          <a class="btn pri full" href="/preparar.html" id="sb-new-btn">${ic('plus')} Nueva fogata</a>
+          ${active === 'preparar'
+            ? `<span class="t-sb-heading">Espacio docente</span>`
+            : `<a class="btn sm full t-sb-new" href="/preparar.html" id="sb-new-btn">${ic('plus')} Nueva fogata</a>`}
           <button type="button" class="btn sm ghost t-sb-close" id="sb-close" title="Ocultar menú lateral" aria-label="Ocultar menú lateral">${ic('x')}</button>
         </div>
 
-        <nav class="t-sb-nav" aria-label="Accesos docentes">
-          <div class="t-sb-lbl">Accesos</div>
+        <nav class="t-sb-nav" aria-label="Espacio de trabajo">
+          <a class="t-sb-link ${active === 'preparar' ? 'on' : ''}" href="/preparar.html" id="sb-prep-link">
+            ${ic('flame')}<span>Nueva fogata</span>
+          </a>
           ${activeRoom ? `
             <a class="t-sb-link ${active === 'docente' ? 'on' : ''}" href="${teacherUrl(activeRoom)}">
-              ${ic('sliders')}<span>Panel en vivo</span><em class="t-sb-code">${esc(activeRoom)}</em>
+              ${ic('sliders')}<span>Panel en vivo</span><em class="t-sb-meta-code">${esc(activeRoom)}</em>
             </a>` : ''}
           <a class="t-sb-link" href="/pantalla.html">
             ${ic('screen')}<span>Proyector</span>
@@ -1452,18 +1480,12 @@
           <a class="t-sb-link" href="${activeRoom ? studentUrl(activeRoom) : '/estudiante.html'}" target="_blank" rel="noopener">
             ${ic('phone')}<span>Vista estudiante</span>
           </a>
-          <a class="t-sb-link ${active === 'acuerdos' ? 'on' : ''}" href="/acuerdos.html">
-            ${ic('shield')}<span>Acuerdos de aula</span>
-          </a>
-          <a class="t-sb-link" href="/index.html">
-            ${ic('home')}<span>Inicio</span>
-          </a>
         </nav>
 
         <div class="t-sb-hist">
           <div class="t-sb-hist-head">
-            <span class="t-sb-lbl" style="margin:0">Historial de fogatas</span>
-            <span class="badge ${sessions.length ? '' : 'zero'}">${sessions.length}</span>
+            <span class="t-sb-lbl">Historial</span>
+            <span class="t-sb-count" aria-label="${sessions.length} fogatas">${sessions.length}</span>
           </div>
           ${sessions.length > 3 ? `
             <div class="t-sb-search">
@@ -1477,14 +1499,13 @@
               <div class="sk-sb-item"><span class="sk sk-h14 sk-w50"></span><span class="sk sk-h14 sk-w80"></span><span class="sk sk-h12 sk-w55"></span></div>
             ` : filtered.length ? filtered.map((s) => {
               const isCur = currentCode && s.code === currentCode;
+              const metaParts = [s.area, s.group_name, fmtShortDate(s.created_at)].filter(Boolean);
               return `
                 <div class="t-sb-item ${isCur ? 'on' : ''}">
                   <a class="t-sb-item-main" href="${teacherUrl(s.code)}">
                     <div class="t-sb-item-top">
                       <span class="t-sb-code">${esc(s.code)}</span>
-                      ${s.area ? `<span class="t-sb-tag">${esc(s.area)}</span>` : ''}
-                      ${s.group_name ? `<span class="t-sb-tag">${esc(s.group_name)}</span>` : ''}
-                      <span class="t-sb-date">${esc(fmtShortDate(s.created_at))}</span>
+                      ${metaParts.length ? `<span class="t-sb-meta">${esc(metaParts.join(' · '))}</span>` : ''}
                     </div>
                     <p class="t-sb-q">${esc(s.question || 'Sin pregunta')}</p>
                   </a>
@@ -1504,15 +1525,19 @@
               <button type="button" class="btn sm full" id="sb-mk-acc">${ic('user')} Crear cuenta para guardar</button>
             </div>` : ''}
         </div>
+        <div class="t-sb-util">
+          <a class="t-sb-util-link ${active === 'acuerdos' ? 'on' : ''}" href="/acuerdos.html">${ic('shield')}<span>Acuerdos de aula</span></a>
+          <a class="t-sb-util-link" href="/index.html">${ic('home')}<span>Inicio</span></a>
+        </div>
         <div class="t-sb-foot t-sb-foot-mobile">
           ${!installed ? `
             <button type="button" class="btn sm ${deferredInstallPrompt ? 'pri' : ''} full" id="sb-install">
               ${ic('download')} ${deferredInstallPrompt ? 'Instalar app' : 'Instalar como app'}
             </button>` : ''}
           <div class="m-nav-user">
-            ${ic('user')}
+            <span class="user-av" aria-hidden="true">${esc(initials)}</span>
             <div class="m-nav-user-txt">
-              <b>${esc(getDisplayName(u, currentProfile))}</b>
+              <b>${esc(displayName)}</b>
               <small>${u ? 'Cuenta docente' : 'Modo docente rápido'}</small>
             </div>
           </div>
@@ -1571,7 +1596,7 @@
       });
 
       if (active === 'preparar' && opts.onNewClick) {
-        $('#sb-new-btn', slot)?.addEventListener('click', (e) => {
+        $('#sb-prep-link', slot)?.addEventListener('click', (e) => {
           e.preventDefault();
           if (!isDesktopSidebar()) setSidebarOpen(false);
           opts.onNewClick();
@@ -1695,6 +1720,8 @@
     }
 
     const displayName = getDisplayName(currentUser, currentProfile);
+    const shortName = getFirstName(displayName);
+    const initials = getInitials(displayName);
 
     const installBtnHtml = !installed
       ? `<button type="button" class="btn sm ${deferredInstallPrompt ? 'pri' : 'ghost nav-inst-btn'}" id="nav-install" title="Instalar app en tu dispositivo">${ic('download')}<span>${deferredInstallPrompt ? 'Instalar' : 'App'}</span></button>`
@@ -1705,8 +1732,8 @@
       authHtml = `<div class="nav-auth">
         ${installBtnHtml}
         <button type="button" class="user-chip ${signedInStudent ? 'stu' : ''}" id="nav-user-chip" title="${esc(displayName)}" aria-label="Cuenta de ${esc(displayName)}">
-          ${ic('user')}
-          <span>${esc(displayName)}</span>
+          <span class="user-av" aria-hidden="true">${esc(initials)}</span>
+          <span class="user-name">${esc(shortName)}</span>
         </button>
         <button type="button" class="btn sm ghost" id="nav-signout" title="Cerrar sesión">${ic('logout')} Salir</button>
       </div>`;
@@ -1768,7 +1795,7 @@
           </button>` : ''}
         ${(teacherMode || signedInStudent) ? `
           <div class="m-nav-user">
-            ${ic('user')}
+            <span class="user-av ${signedInStudent ? 'stu' : ''}" aria-hidden="true">${esc(initials)}</span>
             <div class="m-nav-user-txt">
               <b>${esc(displayName)}</b>
               <small>${teacherMode ? (signedIn ? 'Cuenta docente' : 'Modo docente rápido') : 'Estudiante'}</small>
@@ -2169,6 +2196,8 @@
     setRole,
     isTeacher,
     getDisplayName,
+    getFirstName,
+    getInitials,
     getProfile: () => currentProfile,
     getCurrentUser: () => currentUser,
     hasSignedInAccount,

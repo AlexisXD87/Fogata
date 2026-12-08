@@ -27,15 +27,17 @@
           <p class="lead">Cada estudiante envía sus ideas, enlaces o fotos desde el celular. La pantalla del aula las reúne para que todo el grupo converse.</p>
 
           <form class="join-box" id="f-join" autocomplete="off">
-            <label for="room-code">Entra a una sala con el código del pizarrón</label>
+            <label for="room-code">Código de sala del pizarrón</label>
             <div class="join-row">
               <input id="room-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" required>
               <button class="btn gold" type="submit">Entrar</button>
             </div>
           </form>
 
-          <div class="hero-actions" id="hero-actions"></div>
-          <p class="hero-note">Los estudiantes pueden entrar directo con el código de sala o crear una cuenta opcional para guardar su nombre.</p>
+          <div class="hero-secondary">
+            <div class="hero-actions" id="hero-actions"></div>
+            <p class="hero-note">Los estudiantes entran directo con el código o pueden crear una cuenta opcional para guardar su nombre.</p>
+          </div>
         </div>
 
         <div class="diag-card">
@@ -82,22 +84,22 @@
       F.renderHeader('inicio');
       F.renderFooter();
 
-      // Acciones del hero según el rol activo
+      // Acciones secundarias del hero según el rol activo (sin competir con "Entrar")
       function renderHeroActions() {
         const box = F.$('#hero-actions');
         if (F.isTeacher()) {
           box.innerHTML = `
-            <a class="btn gold lg" href="/preparar.html">${F.ic('flame')} Crear fogata</a>
-            <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
+            <a class="btn line" href="/preparar.html">${F.ic('flame')} Crear fogata</a>
+            <a class="hero-link" href="/acuerdos.html">Ver acuerdos</a>`;
         } else if (F.hasSignedInAccount()) {
           box.innerHTML = `
-            <a class="btn line lg" href="/estudiante.html">${F.ic('phone')} Participar en sala</a>
-            <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
+            <a class="btn line" href="/estudiante.html">${F.ic('phone')} Participar en sala</a>
+            <a class="hero-link" href="/acuerdos.html">Ver acuerdos</a>`;
         } else {
           box.innerHTML = `
-            <button type="button" class="btn line lg" id="btn-hero-login">${F.ic('user')} Iniciar sesión</button>
-            <button type="button" class="btn line lg" id="btn-hero-signup">Crear cuenta</button>
-            <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
+            <button type="button" class="btn line" id="btn-hero-login">${F.ic('user')} Iniciar sesión</button>
+            <button type="button" class="hero-link" id="btn-hero-signup">Crear cuenta</button>
+            <a class="hero-link" href="/acuerdos.html">Ver acuerdos</a>`;
           F.$('#btn-hero-login')?.addEventListener('click', () => F.openLoginModal({ tab: 'login' }));
           F.$('#btn-hero-signup')?.addEventListener('click', () => F.openLoginModal({ tab: 'signup', role: 'student' }));
         }
@@ -153,17 +155,14 @@
 
       // Cuatro pasos
       const steps = [
-        ['1', 'sliders', 'Prepara la pregunta', 'El docente elige una plantilla o escribe la pregunta detonadora en pocos segundos.'],
-        ['2', 'screen', 'Proyecta la sala', 'El pizarrón muestra el código QR, el número de sala y el reloj del momento actual.'],
-        ['3', 'camera', 'Reúne evidencias', 'El grupo comparte ideas breves, enlaces o fotografías tomadas desde su cuaderno.'],
-        ['4', 'chats', 'Dialoga sin distracciones', 'Se pausan los teléfonos, se enfocan las tarjetas en pantalla y se construye la síntesis.']
+        ['01', 'Prepara la pregunta', 'El docente elige una materia o escribe la pregunta detonadora en pocos segundos.'],
+        ['02', 'Proyecta la sala', 'El pizarrón muestra el código QR, el número de sala y el reloj del momento actual.'],
+        ['03', 'Reúne evidencias', 'El grupo comparte ideas breves, enlaces o fotografías tomadas desde su cuaderno.'],
+        ['04', 'Dialoga sin distracciones', 'Se pausan los teléfonos, se enfocan las tarjetas en pantalla y se construye la síntesis.']
       ];
-      F.$('#how-grid').innerHTML = steps.map(([n, icon, t, d]) => `
+      F.$('#how-grid').innerHTML = steps.map(([n, t, d]) => `
         <article class="step-card">
-          <div class="step-top">
-            <span class="n">${n}</span>
-            ${F.ic(icon)}
-          </div>
+          <span class="step-num" aria-hidden="true">${n}</span>
           <h3>${t}</h3>
           <p>${d}</p>
         </article>`).join('');

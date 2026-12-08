@@ -427,7 +427,7 @@
               </section>
 
               <section>
-                <div class="sh"><h2>Por revisar</h2><span class="badge ${pending.length ? '' : 'zero'}">${pending.length}</span></div>
+                <div class="sh"><h2>Por revisar</h2><span class="badge ${pending.length ? 'alert' : 'zero'}">${pending.length}</span></div>
                 ${pending.length ? pending.map((i) => `
                   <article class="pend ${i.kind === 'Aportación' ? 'ap' : 'co'}">
                     <div class="top">

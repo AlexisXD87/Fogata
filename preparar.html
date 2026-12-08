@@ -65,6 +65,7 @@
       let form = {
         template: 'historia',
         area: 'Historia',
+        customArea: '',
         groupName: '',
         question: '',
         allowImages: true,
@@ -276,32 +277,37 @@
           sidebarCtrl.refresh(mySessions, user);
         }
 
-        main.innerHTML = `
-          <section class="card pad">
-            <div class="sh">
-              <h1>Nueva fogata</h1>
-              <button type="button" class="btn sm mobile-hist-btn" id="btn-open-hist">${F.ic('clock')} Historial (${mySessions.length})</button>
-            </div>
+        const isLibre = form.template === 'libre';
 
+        main.innerHTML = `
+          <div class="prep-head">
+            <div>
+              <h1>Nueva fogata</h1>
+              <p class="prep-sub">Elige la materia y plantea la pregunta que abrirá la conversación en clase.</p>
+            </div>
+            <button type="button" class="btn sm mobile-hist-btn" id="btn-open-hist">${F.ic('clock')} Historial (${mySessions.length})</button>
+          </div>
+
+          <section class="prep-sheet">
             <div class="fld">
               <span class="f">Materia</span>
-              <div class="tpl-grid" id="tpl-grid" role="group" aria-label="Elegir materia">
+              <div class="subject-picker" id="tpl-grid" role="group" aria-label="Elegir materia">
                 ${Object.entries(F.TEMPLATES).map(([k, t]) => `
-                  <button type="button" class="tc" data-tpl="${k}" aria-pressed="${form.template === k}">
-                    ${F.ic(t.ic)}<b>${t.n}</b>
+                  <button type="button" class="subj-opt" data-tpl="${k}" aria-pressed="${form.template === k}">
+                    <span>${t.n}</span>
                   </button>`).join('')}
               </div>
             </div>
 
             <form id="f-create">
               <div class="fld">
-                <label class="f" for="c-q">Hacer una pregunta</label>
-                <textarea id="c-q" class="qbox" placeholder="¿Qué pregunta quieres hacer al grupo?" required>${F.esc(form.question)}</textarea>
+                <label class="f" for="c-q">Pregunta detonadora</label>
+                <textarea id="c-q" class="qbox" placeholder="¿Qué pregunta quieres plantear al grupo?" required>${F.esc(form.question)}</textarea>
               </div>
-              <div class="row2">
-                <div class="fld">
-                  <label class="f" for="c-area">Materia (opcional)</label>
-                  <input type="text" id="c-area" maxlength="40" value="${F.esc(form.area)}" placeholder="Ej. Historia">
+              <div class="prep-meta-row ${isLibre ? 'two-col' : ''}" id="prep-meta-row">
+                <div class="fld" id="fld-custom-area" ${isLibre ? '' : 'hidden'}>
+                  <label class="f" for="c-area">Nombre del tema o materia (opcional)</label>
+                  <input type="text" id="c-area" maxlength="40" value="${F.esc(form.customArea)}" placeholder="Ej. Artes, Tutoría, Proyecto...">
                 </div>
                 <div class="fld">
                   <label class="f" for="c-grp">Grupo (opcional)</label>
@@ -309,12 +315,12 @@
                 </div>
               </div>
 
-              <div class="acts" style="justify-content:space-between;margin-top:8px">
-                <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:var(--text-sm);cursor:pointer">
-                  <input type="checkbox" id="c-img" ${form.allowImages ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--red)">
-                  Permitir fotos desde el celular
+              <div class="prep-foot">
+                <label class="prep-check">
+                  <input type="checkbox" id="c-img" ${form.allowImages ? 'checked' : ''}>
+                  <span>Permitir fotos desde el celular</span>
                 </label>
-                <button class="btn pri lg" type="submit" id="btn-go">${F.ic('flame')} Crear fogata</button>
+                <button class="btn pri lg" type="submit" id="btn-go">Crear fogata ${F.ic('arrow')}</button>
               </div>
             </form>
           </section>`;
@@ -322,12 +328,14 @@
         F.$('#btn-open-hist')?.addEventListener('click', () => F.setSidebarOpen(true));
 
         const qInput = F.$('#c-q');
+        const areaWrap = F.$('#fld-custom-area');
+        const metaRow = F.$('#prep-meta-row');
         const areaInput = F.$('#c-area');
         const grpInput = F.$('#c-grp');
         const imgInput = F.$('#c-img');
 
         qInput.addEventListener('input', () => { form.question = qInput.value; });
-        areaInput.addEventListener('input', () => { form.area = areaInput.value; });
+        areaInput.addEventListener('input', () => { form.customArea = areaInput.value; });
         grpInput.addEventListener('input', () => { form.groupName = grpInput.value; });
         imgInput.addEventListener('change', () => { form.allowImages = imgInput.checked; });
 
@@ -335,11 +343,14 @@
           btn.addEventListener('click', () => {
             const k = btn.dataset.tpl;
             const t = F.TEMPLATES[k];
+            const libre = k === 'libre';
             form.template = k;
-            form.area = k === 'libre' ? '' : t.n;
-            areaInput.value = form.area;
+            form.area = libre ? form.customArea : t.n;
+            areaWrap.hidden = !libre;
+            metaRow.classList.toggle('two-col', libre);
             F.$$('[data-tpl]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tpl === k)));
-            qInput.focus();
+            if (libre) areaInput.focus();
+            else qInput.focus();
           });
         });
 
@@ -350,12 +361,15 @@
           const btn = F.$('#btn-go');
           btn.disabled = true;
           btn.textContent = 'Creando...';
+          const finalArea = form.template === 'libre'
+            ? areaInput.value.trim()
+            : (F.TEMPLATES[form.template]?.n || '');
           try {
             const created = await F.createSession({
               ownerId: user?.id || null,
               ownerName: user ? F.getDisplayName() : 'Docente',
               template: form.template,
-              area: areaInput.value.trim(),
+              area: finalArea,
               groupName: grpInput.value.trim(),
               question: q,
               allowImages: imgInput.checked,
@@ -367,7 +381,7 @@
             console.error(err);
             F.toast('Error al crear la fogata. Intenta de nuevo.');
             btn.disabled = false;
-            btn.innerHTML = `${F.ic('flame')} Crear fogata`;
+            btn.innerHTML = `Crear fogata ${F.ic('arrow')}`;
           }
         });
       }
