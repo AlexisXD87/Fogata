@@ -23,7 +23,15 @@
     <aside id="teacher-sidebar" class="t-sidebar" aria-label="Menú docente e historial" hidden></aside>
     <main id="main-content" class="t-main">
       <div id="app-main" class="prep-wrap">
-        <div class="empty">Cargando...</div>
+        <div class="sk-card">
+          <span class="sk sk-h24 sk-w40"></span>
+          <span class="sk sk-h14 sk-w60"></span>
+          <div class="sk-grid-2" style="margin-top:6px">
+            <span class="sk sk-h44 sk-w100"></span>
+            <span class="sk sk-h44 sk-w100"></span>
+          </div>
+          <span class="sk sk-h88 sk-w100"></span>
+        </div>
       </div>
     </main>
   </div>
@@ -86,9 +94,10 @@
             <a class="btn pri lg full" href="/estudiante.html">${F.ic('phone')} Ir a participar en sala</a>
             <button type="button" class="btn full" id="btn-stu-out">${F.ic('logout')} Cerrar sesión</button>
           </div>`;
-        F.$('#btn-stu-out').onclick = async () => {
+        F.$('#btn-stu-out').onclick = async (e) => {
+          e.currentTarget.disabled = true;
           await F.signOut();
-          window.location.href = '/index.html';
+          window.location.replace('/index.html');
         };
       }
 
@@ -240,7 +249,7 @@
         });
       }
 
-      function renderWorkspace() {
+      function renderWorkspace(loadingHist = false) {
         showSidebar(true);
 
         if (!sidebarCtrl) {
@@ -248,7 +257,8 @@
             container: sidebarEl,
             active: 'preparar',
             user,
-            sessions: mySessions,
+            sessions: loadingHist ? undefined : mySessions,
+            loading: loadingHist,
             onNewClick: () => {
               const qEl = F.$('#c-q');
               if (qEl) {
@@ -262,7 +272,7 @@
               if (mobBtn) mobBtn.innerHTML = `${F.ic('clock')} Historial (${mySessions.length})`;
             }
           });
-        } else {
+        } else if (!loadingHist) {
           sidebarCtrl.refresh(mySessions, user);
         }
 
@@ -363,6 +373,12 @@
       }
 
       async function boot() {
+        // Si ya sabemos por caché local que es docente, mostrar el espacio y sidebar de inmediato con skeleton en historial
+        const eagerTeacher = F.isTeacher();
+        if (eagerTeacher) {
+          renderWorkspace(true);
+        }
+
         try {
           const [settings, u] = await Promise.all([
             F.getAuthSettings(),
@@ -378,17 +394,29 @@
             }
             await loadSessions();
             F.renderHeader('preparar');
-            renderWorkspace();
+            if (eagerTeacher && sidebarCtrl) {
+              sidebarCtrl.refresh(mySessions, user);
+              const mobBtn = F.$('#btn-open-hist');
+              if (mobBtn) mobBtn.innerHTML = `${F.ic('clock')} Historial (${mySessions.length})`;
+            } else {
+              renderWorkspace(false);
+            }
           } else if (F.getRole() === 'teacher') {
             await loadSessions();
             F.renderHeader('preparar');
-            renderWorkspace();
+            if (eagerTeacher && sidebarCtrl) {
+              sidebarCtrl.refresh(mySessions, null);
+              const mobBtn = F.$('#btn-open-hist');
+              if (mobBtn) mobBtn.innerHTML = `${F.ic('clock')} Historial (${mySessions.length})`;
+            } else {
+              renderWorkspace(false);
+            }
           } else {
             renderAuth();
           }
         } catch (err) {
           console.error(err);
-          renderAuth();
+          if (!eagerTeacher) renderAuth();
         }
       }
 

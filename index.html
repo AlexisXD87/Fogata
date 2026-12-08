@@ -89,7 +89,7 @@
           box.innerHTML = `
             <a class="btn gold lg" href="/preparar.html">${F.ic('sliders')} Ir a mis fogatas</a>
             <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
-        } else if (F.getCurrentUser()) {
+        } else if (F.hasSignedInAccount()) {
           box.innerHTML = `
             <a class="btn line lg" href="/estudiante.html">${F.ic('phone')} Participar en sala</a>
             <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;

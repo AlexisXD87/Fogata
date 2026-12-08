@@ -21,7 +21,14 @@
   <a class="skip-link" href="#st-root">Ir al formulario</a>
   <div class="stripe"></div>
   <main class="st-shell" id="st-root">
-    <div class="empty" style="margin-top:40px">Cargando...</div>
+    <div style="margin:auto 0;padding:12px 0 24px">
+      <div class="sk-card">
+        <span class="sk sk-h24 sk-w55" style="margin:0 auto"></span>
+        <span class="sk sk-h14 sk-w80" style="margin:0 auto"></span>
+        <span class="sk sk-h44 sk-w100" style="margin-top:6px"></span>
+        <span class="sk sk-h44 sk-w100"></span>
+      </div>
+    </div>
   </main>
 
   <dialog id="name-dlg" aria-labelledby="name-dlg-title">
@@ -72,9 +79,9 @@
       let sending = false;
 
       function renderCodePrompt(errorMsg = '') {
-        const u = F.getCurrentUser();
+        const signedIn = F.hasSignedInAccount();
         const teacher = F.isTeacher();
-        const studentName = u ? F.getDisplayName() : '';
+        const studentName = signedIn ? F.getDisplayName() : '';
         const backHref = teacher ? '/preparar.html' : '/index.html';
         const backLabel = teacher ? 'Regresar a mis fogatas' : 'Regresar al inicio';
         root.innerHTML = `
@@ -92,7 +99,7 @@
               ${errorMsg ? `<p role="alert" style="color:var(--red);font-weight:600;font-size:var(--text-sm)">${F.esc(errorMsg)}</p>` : ''}
               <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
               <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--line)">
-                ${u
+                ${signedIn
                   ? `${teacher ? `<a class="btn sm" href="/preparar.html">${F.ic('sliders')} Ir a mis fogatas</a>` : ''}
                      <button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
                   : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Iniciar sesión o crear cuenta</button>`}

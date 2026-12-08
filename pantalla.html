@@ -19,7 +19,18 @@
 </head>
 <body class="screen-page">
   <div id="app-header"></div>
-  <main id="scr-root"></main>
+  <main id="scr-root">
+    <div class="prep-wrap scr-pick-wrap">
+      <div class="sk-card">
+        <span class="sk sk-h24 sk-w45"></span>
+        <span class="sk sk-h14 sk-w75"></span>
+        <div class="sk-grid-2" style="margin-top:8px">
+          <span class="sk sk-h88 sk-w100"></span>
+          <span class="sk sk-h88 sk-w100"></span>
+        </div>
+      </div>
+    </div>
+  </main>
   <dialog id="dlg"><div class="dlg" id="dlg-b"></div></dialog>
   <dialog id="focus-dlg" class="focus-dlg"><div class="dlg-focus" id="focus-b"></div></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
@@ -91,7 +102,7 @@
                             </div>
                           </div>
                           <div class="acts">
-                            <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}">${F.ic('screen')} Proyectar</a>
+                            <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank" rel="noopener">${F.ic('screen')} Proyectar</a>
                             <a class="btn sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Panel</a>
                           </div>
                         </div>`).join('')}
@@ -108,7 +119,10 @@
         F.$('#f-scr-code').addEventListener('submit', (e) => {
           e.preventDefault();
           const c = F.$('#s-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-          if (c) window.location.href = `/pantalla.html?s=${encodeURIComponent(c)}`;
+          if (!c) return;
+          const url = `/pantalla.html?s=${encodeURIComponent(c)}`;
+          const win = window.open(url, '_blank', 'noopener');
+          if (!win) window.location.href = url;
         });
       }
 

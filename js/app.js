@@ -143,11 +143,75 @@
   const ROLE_KEY = 'fogata-role-v4';
   const ROOM_KEY = 'fogata-last-room-v4';
   const LOCAL_HIST_KEY = 'fogata-local-history-v1';
+  const USER_HINT_KEY = 'fogata-user-hint-v1';
   let currentUser = null;
   let currentProfile = null;
   let currentNavActive = '';
   let authSettingsPromise = null;
   let profileSyncInFlight = new Map();
+  let isSigningOut = false;
+
+  function hasStoredSupabaseSession() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('sb-') && k.includes('auth-token')) {
+          const val = localStorage.getItem(k);
+          if (val && val.length > 20 && val !== 'null') return true;
+        }
+      }
+    } catch {}
+    return false;
+  }
+
+  function getUserHint() {
+    if (isSigningOut || !hasStoredSupabaseSession()) {
+      try { localStorage.removeItem(USER_HINT_KEY); } catch {}
+      return null;
+    }
+    try {
+      const raw = JSON.parse(localStorage.getItem(USER_HINT_KEY) || 'null');
+      return raw && raw.id ? raw : null;
+    } catch { return null; }
+  }
+
+  function setUserHint(profile) {
+    if (isSigningOut) return;
+    try {
+      if (profile && profile.id) {
+        localStorage.setItem(USER_HINT_KEY, JSON.stringify({
+          id: profile.id,
+          role: profile.role === 'teacher' ? 'teacher' : 'student',
+          full_name: profile.full_name || ''
+        }));
+      } else {
+        localStorage.removeItem(USER_HINT_KEY);
+      }
+    } catch {}
+  }
+
+  function purgeSupabaseAuthStorage() {
+    const purgeStore = (store) => {
+      try {
+        const toRemove = [];
+        for (let i = 0; i < store.length; i++) {
+          const k = store.key(i);
+          if (k && (k.startsWith('sb-') || k === USER_HINT_KEY || k === ROLE_KEY || k === ROOM_KEY)) {
+            toRemove.push(k);
+          }
+        }
+        toRemove.forEach((k) => store.removeItem(k));
+      } catch {}
+    };
+    purgeStore(localStorage);
+    purgeStore(sessionStorage);
+  }
+
+  // Hidratación síncrona ligera en el frame 0 para evitar parpadeos al cambiar de página
+  const initialHint = getUserHint();
+  if (initialHint) {
+    currentProfile = initialHint;
+  }
 
   function getLocalHistory() {
     try {
@@ -198,17 +262,26 @@
   }
 
   function isTeacher(user = currentUser, profile = currentProfile) {
+    if (isSigningOut) return false;
     if (user) {
       if (profile?.role) return profile.role === 'teacher';
       return user.user_metadata?.role === 'teacher';
     }
+    if (profile?.role) return profile.role === 'teacher';
     return getRole() === 'teacher';
+  }
+
+  function hasSignedInAccount() {
+    if (isSigningOut) return false;
+    return Boolean(currentUser || getUserHint());
   }
 
   function getDisplayName(user = currentUser, profile = currentProfile) {
     if (profile?.full_name) return profile.full_name;
     if (user?.user_metadata?.full_name) return user.user_metadata.full_name;
     if (user?.email) return user.email.split('@')[0];
+    const hint = getUserHint();
+    if (hint?.full_name) return hint.full_name;
     return isTeacher(user, profile) ? 'Docente' : 'Estudiante';
   }
 
@@ -243,11 +316,11 @@
   }
 
   async function syncProfile(user, fallbackRole, fallbackName, force = false) {
-    if (!user) {
+    if (isSigningOut || !user) {
       currentProfile = null;
       return null;
     }
-    if (!force && currentProfile && currentProfile.id === user.id) {
+    if (!force && currentProfile && currentProfile.id === user.id && currentProfile._synced) {
       setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
       return currentProfile;
     }
@@ -258,7 +331,7 @@
     const fallbackProfile = () => {
       const role = fallbackRole || (user.user_metadata?.role === 'teacher' ? 'teacher' : 'student');
       const fullName = (fallbackName || user.user_metadata?.full_name || user.email?.split('@')[0] || '').trim();
-      return { id: user.id, role, full_name: fullName };
+      return { id: user.id, role, full_name: fullName, _synced: true };
     };
 
     const task = (async () => {
@@ -268,9 +341,10 @@
           4500,
           { data: null, timedOut: true }
         );
+        if (isSigningOut) return null;
 
         if (res?.data) {
-          currentProfile = res.data;
+          currentProfile = Object.assign({ _synced: true }, res.data);
         } else if (res?.timedOut) {
           currentProfile = fallbackProfile();
         } else {
@@ -284,17 +358,21 @@
             4500,
             { data: null }
           );
-          currentProfile = up?.data || fb;
+          if (isSigningOut) return null;
+          currentProfile = up?.data ? Object.assign({ _synced: true }, up.data) : fb;
         }
 
         setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
+        setUserHint(currentProfile);
         if (currentProfile.role === 'student' && currentProfile.full_name && !getAlias()) {
           setAlias(currentProfile.full_name.slice(0, 20));
         }
         return currentProfile;
       } catch {
+        if (isSigningOut) return null;
         currentProfile = fallbackProfile();
         setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
+        setUserHint(currentProfile);
         return currentProfile;
       } finally {
         profileSyncInFlight.delete(user.id);
@@ -510,14 +588,17 @@
 
   // Auth Email/Password + Google (cuando esté activo)
   async function getUser() {
+    if (isSigningOut) return null;
     try {
       const res = await withTimeout(sb.auth.getSession(), 4000, { data: { session: null } });
+      if (isSigningOut) return null;
       const sessUser = res?.data?.session?.user || null;
       currentUser = sessUser;
       if (currentUser) {
         await syncProfile(currentUser);
       } else {
         currentProfile = null;
+        setUserHint(null);
       }
       return currentUser;
     } catch {
@@ -526,6 +607,7 @@
   }
 
   async function signInWithEmail(email, password) {
+    isSigningOut = false;
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     currentUser = data.user;
@@ -536,6 +618,7 @@
   }
 
   async function signUpWithEmail({ email, password, fullName, role }) {
+    isSigningOut = false;
     const cleanRole = role === 'teacher' ? 'teacher' : 'student';
     const cleanName = fullName.trim();
     const redirectPath = cleanRole === 'teacher' ? '/preparar.html' : '/estudiante.html';
@@ -563,6 +646,7 @@
     if (!settings.google) {
       throw new Error('unsupported provider');
     }
+    isSigningOut = false;
     setRole('teacher');
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
@@ -575,10 +659,13 @@
   }
 
   async function signOut() {
-    try { await withTimeout(sb.auth.signOut(), 3500, null); } catch {}
+    isSigningOut = true;
     currentUser = null;
     currentProfile = null;
     profileSyncInFlight.clear();
+    // Limpiar sesión local inmediatamente para que nunca se reinicie sesión en automático
+    try { await withTimeout(sb.auth.signOut({ scope: 'local' }), 1200, null); } catch {}
+    purgeSupabaseAuthStorage();
     setRole('student');
     setLastRoom('');
     if (currentNavActive) drawHeader();
@@ -1192,15 +1279,13 @@
   }
 
   // Sidebar compartida del espacio docente (Accesos + Historial) y menú móvil
-  const SB_COLLAPSE_KEY = 'fogata-sb-collapsed-v1';
   const SB_WIDTH_KEY = 'fogata-sb-width-v1';
   const SB_MIN_W = 232;
   const SB_MAX_W = 460;
   const SB_DEFAULT_W = 288;
   let sidebarDrawerOpen = false;
   let mobileNavOpen = false;
-  let sidebarCollapsed = false;
-  try { sidebarCollapsed = localStorage.getItem(SB_COLLAPSE_KEY) === '1'; } catch {}
+  let sidebarCollapsed = false; // Siempre abierta automáticamente en PC al entrar
   let sidebarDeleteDlg = null;
 
   function applySidebarWidth(w, persist = false) {
@@ -1247,7 +1332,6 @@
   function setSidebarOpen(open) {
     if (isDesktopSidebar()) {
       sidebarCollapsed = !open;
-      try { localStorage.setItem(SB_COLLAPSE_KEY, sidebarCollapsed ? '1' : '0'); } catch {}
       document.body.classList.toggle('sb-collapsed', sidebarCollapsed);
     } else {
       sidebarDrawerOpen = Boolean(open);
@@ -1321,6 +1405,7 @@
     }
 
     let sessions = Array.isArray(opts.sessions) ? opts.sessions : [];
+    let loadingHist = opts.loading === true || !Array.isArray(opts.sessions);
     let query = '';
     let pendingDelete = null;
 
@@ -1361,7 +1446,7 @@
             <a class="t-sb-link ${active === 'docente' ? 'on' : ''}" href="${teacherUrl(activeRoom)}">
               ${ic('sliders')}<span>Panel en vivo</span><em class="t-sb-code">${esc(activeRoom)}</em>
             </a>` : ''}
-          <a class="t-sb-link" href="/pantalla.html">
+          <a class="t-sb-link" href="/pantalla.html" target="_blank" rel="noopener">
             ${ic('screen')}<span>Proyector</span>
           </a>
           <a class="t-sb-link" href="${activeRoom ? studentUrl(activeRoom) : '/estudiante.html'}" target="_blank" rel="noopener">
@@ -1386,7 +1471,11 @@
               <input type="text" id="sb-search" placeholder="Buscar materia, grupo o código..." value="${esc(query)}" aria-label="Buscar en historial de fogatas">
             </div>` : ''}
           <div class="t-sb-list" id="sb-hist-list">
-            ${filtered.length ? filtered.map((s) => {
+            ${loadingHist ? `
+              <div class="sk-sb-item"><span class="sk sk-h14 sk-w45"></span><span class="sk sk-h14 sk-w90"></span><span class="sk sk-h12 sk-w65"></span></div>
+              <div class="sk-sb-item"><span class="sk sk-h14 sk-w40"></span><span class="sk sk-h14 sk-w85"></span><span class="sk sk-h12 sk-w60"></span></div>
+              <div class="sk-sb-item"><span class="sk sk-h14 sk-w50"></span><span class="sk sk-h14 sk-w80"></span><span class="sk sk-h12 sk-w55"></span></div>
+            ` : filtered.length ? filtered.map((s) => {
               const isCur = currentCode && s.code === currentCode;
               return `
                 <div class="t-sb-item ${isCur ? 'on' : ''}">
@@ -1409,7 +1498,7 @@
                 ${q ? 'No se encontraron fogatas con esa búsqueda.' : 'Aún no tienes fogatas guardadas.'}
               </div>`}
           </div>
-          ${!u ? `
+          ${!loadingHist && !u && !hasSignedInAccount() ? `
             <div class="t-sb-guest">
               <span>Modo rápido en este navegador.</span>
               <button type="button" class="btn sm full" id="sb-mk-acc">${ic('user')} Crear cuenta para guardar</button>
@@ -1474,10 +1563,11 @@
         setSidebarOpen(false);
         triggerInstall();
       });
-      $('#sb-signout', slot)?.addEventListener('click', async () => {
+      $('#sb-signout', slot)?.addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
         setSidebarOpen(false);
         await signOut();
-        window.location.href = '/index.html';
+        window.location.replace('/index.html');
       });
 
       if (active === 'preparar' && opts.onNewClick) {
@@ -1542,6 +1632,7 @@
       } else {
         sessions = await fetchTeacherSessions(opts.user !== undefined ? opts.user : currentUser);
       }
+      loadingHist = false;
       paint();
     }
 
@@ -1581,24 +1672,25 @@
     if (!slot) return;
 
     const teacherMode = isTeacher(currentUser, currentProfile);
-    const signedInStudent = Boolean(currentUser) && !teacherMode;
-    const lastRoom = getLastRoom();
+    const signedIn = hasSignedInAccount();
+    const signedInStudent = signedIn && !teacherMode;
     const hasSidebar = document.body.classList.contains('has-sidebar');
     const installed = isAppInstalled();
 
+    // Navbar consistente entre Inicio, Mis fogatas, Panel en vivo y Acuerdos (sin saltos bruscos)
     let links;
     if (teacherMode) {
       links = [
-        ['preparar', '/preparar.html', 'Mis fogatas', 'flame'],
-        ...(lastRoom ? [['docente', `/docente.html?s=${encodeURIComponent(lastRoom)}`, `Sala ${lastRoom}`, 'sliders']] : []),
-        ['pantalla', '/pantalla.html', 'Proyector', 'screen'],
-        ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield']
+        ['inicio', '/index.html', 'Inicio', 'home', false],
+        ['preparar', '/preparar.html', 'Mis fogatas', 'flame', false],
+        ['pantalla', '/pantalla.html', 'Proyector', 'screen', true],
+        ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield', false]
       ];
     } else {
       links = [
-        ['inicio', '/index.html', 'Inicio', 'home'],
-        ['estudiante', '/estudiante.html', 'Participar', 'phone'],
-        ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield']
+        ['inicio', '/index.html', 'Inicio', 'home', false],
+        ['estudiante', '/estudiante.html', 'Participar', 'phone', false],
+        ['acuerdos', '/acuerdos.html', 'Acuerdos', 'shield', false]
       ];
     }
 
@@ -1625,11 +1717,11 @@
       </div>`;
     }
 
-    const brandHref = teacherMode ? '/preparar.html' : '/index.html';
+    const brandHref = '/index.html';
 
     slot.innerHTML = `<a class="skip-link" href="#main-content">Ir al contenido principal</a>
 <div class="stripe"></div>
-<header class="top ${teacherMode ? 'is-teacher' : ''}" id="site-header">
+<header class="top" id="site-header">
   <div class="top-in">
     <button type="button" class="btn sm ghost sb-toggle-btn" id="nav-sb-toggle" title="Mostrar u ocultar menú lateral" aria-label="Menú lateral" aria-expanded="${isDesktopSidebar() ? !sidebarCollapsed : sidebarDrawerOpen}" ${hasSidebar ? '' : 'hidden'}>
       <span class="ic-desktop">${ic('panel')}</span>
@@ -1643,7 +1735,7 @@
       </span>
     </a>
     <nav class="nav" aria-label="Navegación principal">
-      ${links.map(([k, href, lbl]) => `<a href="${href}"${k === currentNavActive ? ' aria-current="page"' : ''}>${esc(lbl)}</a>`).join('')}
+      ${links.map(([k, href, lbl, _ic, blank]) => `<a href="${href}"${blank ? ' target="_blank" rel="noopener"' : ''}${k === currentNavActive || (k === 'preparar' && currentNavActive === 'docente') ? ' aria-current="page"' : ''}>${esc(lbl)}</a>`).join('')}
     </nav>
     ${authHtml}
   </div>
@@ -1663,8 +1755,8 @@
       </div>
       <nav class="m-nav-links" aria-label="Navegación móvil">
         <div class="t-sb-lbl">Navegación</div>
-        ${links.map(([k, href, lbl, iconName]) => `
-          <a class="m-nav-link ${k === currentNavActive ? 'on' : ''}" href="${href}"${k === currentNavActive ? ' aria-current="page"' : ''}>
+        ${links.map(([k, href, lbl, iconName, blank]) => `
+          <a class="m-nav-link ${k === currentNavActive ? 'on' : ''}" href="${href}"${blank ? ' target="_blank" rel="noopener"' : ''}${k === currentNavActive ? ' aria-current="page"' : ''}>
             ${ic(iconName)}
             <span>${esc(lbl)}</span>
           </a>`).join('')}
@@ -1679,7 +1771,7 @@
             ${ic('user')}
             <div class="m-nav-user-txt">
               <b>${esc(displayName)}</b>
-              <small>${teacherMode ? (currentUser ? 'Cuenta docente' : 'Modo docente rápido') : 'Estudiante'}</small>
+              <small>${teacherMode ? (signedIn ? 'Cuenta docente' : 'Modo docente rápido') : 'Estudiante'}</small>
             </div>
           </div>
           <button type="button" class="btn sm danger full" id="m-nav-signout">${ic('logout')} Cerrar sesión</button>
@@ -1702,9 +1794,10 @@
         else toggleMobileNav();
       }
     });
-    $('#nav-signout', slot)?.addEventListener('click', async () => {
+    $('#nav-signout', slot)?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
       await signOut();
-      window.location.href = '/index.html';
+      window.location.replace('/index.html');
     });
 
     $('#m-nav-close', drawer)?.addEventListener('click', () => setMobileNavOpen(false));
@@ -1720,10 +1813,11 @@
       setMobileNavOpen(false);
       openLoginModal({ tab: 'signup', role: 'student' });
     });
-    $('#m-nav-signout', drawer)?.addEventListener('click', async () => {
+    $('#m-nav-signout', drawer)?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
       setMobileNavOpen(false);
       await signOut();
-      window.location.href = '/index.html';
+      window.location.replace('/index.html');
     });
 
     const mainEl = $('main');
@@ -1738,12 +1832,15 @@
     if (authSyncBound) return;
     authSyncBound = true;
     sb.auth.onAuthStateChange((_event, session) => {
+      if (isSigningOut) return;
       const u = session?.user || null;
       const prevId = currentUser?.id || null;
       currentUser = u;
       if (!u) {
+        const hadProfile = Boolean(currentProfile);
         currentProfile = null;
-        if (prevId) {
+        setUserHint(null);
+        if (prevId || hadProfile) {
           if (currentNavActive) drawHeader();
           else window.dispatchEvent(new CustomEvent('fogata:authchange'));
         }
@@ -1753,9 +1850,11 @@
         if (currentNavActive) drawHeader();
         else window.dispatchEvent(new CustomEvent('fogata:authchange'));
       }
-      if (!currentProfile || currentProfile.id !== u.id) {
+      if (!currentProfile || currentProfile.id !== u.id || !currentProfile._synced) {
         setTimeout(() => {
+          if (isSigningOut) return;
           syncProfile(u).then(() => {
+            if (isSigningOut) return;
             if (currentNavActive) drawHeader();
             else window.dispatchEvent(new CustomEvent('fogata:authchange'));
           }).catch(() => {});
@@ -2072,6 +2171,7 @@
     getDisplayName,
     getProfile: () => currentProfile,
     getCurrentUser: () => currentUser,
+    hasSignedInAccount,
     getAuthSettings,
     authErrorText,
     getLastRoom,
