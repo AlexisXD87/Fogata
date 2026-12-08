@@ -1,4 +1,4 @@
-const CACHE = 'fogata-pwa-v6';
+const CACHE = 'fogata-pwa-v8';
 const SHELL = [
   '/',
   '/index.html',
@@ -45,8 +45,8 @@ self.addEventListener('fetch', (e) => {
   // Never intercept Supabase API / Realtime / Storage traffic
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML & JS so updates appear immediately; fallback to cache offline
-  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) {
+  // Network-first for HTML, JS, CSS & manifest so updates appear immediately; fallback to cache offline
+  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('.js') || url.pathname.endsWith('.css') || url.pathname.endsWith('.webmanifest')) {
     e.respondWith(
       fetch(req)
         .then((res) => {

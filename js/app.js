@@ -80,12 +80,12 @@
   ];
 
   const TEMPLATES = {
-    historia: { n: 'Historia', ic: 'landmark', q: '¿Las revoluciones cambian la vida de todos o mantienen algunas desigualdades?' },
-    ciencias: { n: 'Ciencias', ic: 'leaf', q: '¿Qué necesita una planta para crecer y cómo lo podemos comprobar?' },
-    lengua: { n: 'Lengua', ic: 'book', q: '¿Un mismo texto puede significar algo diferente para cada persona?' },
-    civica: { n: 'Cívica y ética', ic: 'scale', q: '¿Cuándo una regla es justa para todo el grupo?' },
-    mate: { n: 'Matemáticas', ic: 'calc', q: '¿Existe una sola forma correcta de resolver este problema?' },
-    libre: { n: 'Tema libre', ic: 'pencil', q: '' }
+    historia: { n: 'Historia', ic: 'landmark' },
+    ciencias: { n: 'Ciencias', ic: 'leaf' },
+    lengua: { n: 'Lengua', ic: 'book' },
+    civica: { n: 'Cívica y ética', ic: 'scale' },
+    mate: { n: 'Matemáticas', ic: 'calc' },
+    libre: { n: 'Tema libre', ic: 'pencil' }
   };
 
   // Utilidades DOM & texto
@@ -110,13 +110,43 @@
     toastTimer = setTimeout(() => el.classList.remove('on'), 3600);
   }
 
-  // Gestión de rol, perfil y sala activa
+  // Gestión de rol, perfil, sala activa e historial local (modo rápido)
   const ROLE_KEY = 'fogata-role-v4';
   const ROOM_KEY = 'fogata-last-room-v4';
+  const LOCAL_HIST_KEY = 'fogata-local-history-v1';
   let currentUser = null;
   let currentProfile = null;
   let currentNavActive = '';
   let authSettingsPromise = null;
+
+  function getLocalHistory() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LOCAL_HIST_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+  function saveLocalHistoryItem(sess) {
+    if (!sess || !sess.code) return;
+    try {
+      const list = getLocalHistory().filter((x) => x.code !== sess.code);
+      list.unshift({
+        id: sess.id || null,
+        code: sess.code,
+        area: sess.area || '',
+        group_name: sess.group_name || '',
+        question: sess.question || '',
+        created_at: sess.created_at || new Date().toISOString(),
+        localOnly: !sess.owner_id
+      });
+      localStorage.setItem(LOCAL_HIST_KEY, JSON.stringify(list.slice(0, 30)));
+    } catch {}
+  }
+  function removeLocalHistoryItem(codeOrId) {
+    try {
+      const list = getLocalHistory().filter((x) => x.code !== codeOrId && x.id !== codeOrId);
+      localStorage.setItem(LOCAL_HIST_KEY, JSON.stringify(list));
+    } catch {}
+  }
 
   function getRole() {
     try { return localStorage.getItem(ROLE_KEY) === 'teacher' ? 'teacher' : 'student'; } catch { return 'student'; }
@@ -505,6 +535,7 @@
       const { data, error } = await sb.from('sessions').insert(payload).select().single();
       if (!error) {
         setLastRoom(data.code);
+        saveLocalHistoryItem(data);
         return data;
       }
       if (error.code !== '23505') throw error;
@@ -614,6 +645,9 @@
 <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></symbol>
 <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></symbol>
+<symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
 </defs></svg>`;
 
   function injectSprite() {
@@ -827,6 +861,439 @@
     if (!dlg.open) dlg.showModal();
   }
 
+  // Instalación PWA (descargar app en celular o computadora)
+  let deferredInstallPrompt = null;
+
+  function isAppInstalled() {
+    try {
+      return window.matchMedia('(display-mode: standalone)').matches
+        || window.matchMedia('(display-mode: window-controls-overlay)').matches
+        || window.navigator.standalone === true;
+    } catch { return false; }
+  }
+
+  function syncPwaMode() {
+    document.documentElement.classList.toggle('is-pwa', isAppInstalled());
+  }
+  syncPwaMode();
+  try {
+    window.matchMedia('(display-mode: standalone)').addEventListener('change', syncPwaMode);
+  } catch {}
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    window.dispatchEvent(new CustomEvent('fogata:installready'));
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    syncPwaMode();
+    toast('App instalada correctamente');
+    window.dispatchEvent(new CustomEvent('fogata:installready'));
+  });
+
+  function detectDeviceKind() {
+    const ua = navigator.userAgent || '';
+    const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIOS) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'desktop';
+  }
+
+  function ensureInstallDialog() {
+    let dlg = $('#install-app-dlg');
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog');
+    dlg.id = 'install-app-dlg';
+    dlg.setAttribute('aria-labelledby', 'inst-dlg-title');
+    dlg.innerHTML = `<div class="dlg-left" id="inst-dlg-body"></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    return dlg;
+  }
+
+  async function triggerInstall() {
+    if (isAppInstalled()) {
+      toast('La app ya está instalada en este dispositivo');
+      return;
+    }
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          deferredInstallPrompt = null;
+          window.dispatchEvent(new CustomEvent('fogata:installready'));
+        }
+        return;
+      } catch {}
+    }
+    openInstallModal();
+  }
+
+  function openInstallModal() {
+    const dlg = ensureInstallDialog();
+    const body = $('#inst-dlg-body', dlg);
+    const dev = detectDeviceKind();
+    const installed = isAppInstalled();
+    const canPrompt = Boolean(deferredInstallPrompt);
+
+    const guides = {
+      ios: {
+        title: 'iPhone o iPad (Safari)',
+        steps: [
+          'Toca el botón <b>Compartir</b> (cuadro con flecha hacia arriba).',
+          'Elige <b>«Agregar a pantalla de inicio»</b> y toca <b>Agregar</b>.'
+        ]
+      },
+      android: {
+        title: 'Android (Chrome / Edge)',
+        steps: [
+          'Toca el menú <b>⋮</b> en la esquina superior derecha.',
+          'Toca <b>«Instalar aplicación»</b> (o «Agregar a pantalla principal»).'
+        ]
+      },
+      desktop: {
+        title: 'Computadora (Chrome / Edge)',
+        steps: [
+          'Haz clic en el ícono de <b>Instalar</b> al final de la barra de direcciones (o abre el menú <b>⋮</b>).',
+          'Selecciona <b>«Instalar La pantalla como fogata»</b> y se abrirá como app independiente.'
+        ]
+      }
+    };
+
+    const current = guides[dev];
+    const others = Object.entries(guides).filter(([k]) => k !== dev);
+
+    body.innerHTML = `
+      <div class="dlg-head">
+        <div class="inst-hero">
+          <img class="inst-icon" src="/assets/icon-192.png" alt="" width="48" height="48">
+          <div>
+            <h2 id="inst-dlg-title">Instalar Fogata</h2>
+            <p class="muted" style="font-size:var(--text-xs)">App independiente, sin barras del navegador</p>
+          </div>
+        </div>
+        <button type="button" class="btn sm ghost" id="inst-close" aria-label="Cerrar">${ic('x')}</button>
+      </div>
+
+      ${installed ? `
+        <div class="auth-msg ok">Ya estás usando Fogata como aplicación instalada.</div>
+      ` : canPrompt ? `
+        <button type="button" class="btn pri lg full" id="inst-now">${ic('download')} Instalar ahora</button>
+      ` : `
+        <div class="inst-card">
+          <div class="inst-card-head">
+            <b>${current.title}</b>
+            <span class="tag ok">Tu dispositivo</span>
+          </div>
+          <ol class="inst-steps">
+            ${current.steps.map((s) => `<li>${s}</li>`).join('')}
+          </ol>
+        </div>
+
+        <details class="inst-other">
+          <summary>¿Usas otro dispositivo?</summary>
+          <div class="inst-other-list">
+            ${others.map(([, g]) => `
+              <div>
+                <b>${g.title}</b>
+                <p>${g.steps.join(' ')}</p>
+              </div>`).join('')}
+          </div>
+        </details>
+      `}
+
+      <div class="acts" style="justify-content:flex-end">
+        <button type="button" class="btn ${canPrompt ? '' : 'pri'}" id="inst-ok">${canPrompt ? 'Ahora no' : 'Listo'}</button>
+      </div>`;
+
+    $('#inst-close', body).onclick = () => dlg.close();
+    $('#inst-ok', body).onclick = () => dlg.close();
+    $('#inst-now', body)?.addEventListener('click', async () => {
+      dlg.close();
+      await triggerInstall();
+    });
+
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // Historial y borrado de fogatas del docente (Supabase + respaldo local)
+  async function fetchTeacherSessions(user = currentUser) {
+    const local = getLocalHistory();
+    if (!user) return local;
+    try {
+      const { data, error } = await sb
+        .from('sessions')
+        .select('id,code,area,group_name,question,created_at')
+        .eq('owner_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error) return local;
+      return data || [];
+    } catch {
+      return local;
+    }
+  }
+
+  async function deleteTeacherSession(item, user = currentUser) {
+    if (user && item.id && !item.localOnly) {
+      const { error } = await sb.from('sessions').delete().eq('id', item.id);
+      if (error) throw error;
+    }
+    removeLocalHistoryItem(item.code || item.id);
+    if (getLastRoom() === item.code) setLastRoom('');
+  }
+
+  // Sidebar compartida del espacio docente (Accesos + Historial + Instalar app)
+  let sidebarDrawerOpen = false;
+  let sidebarDeleteDlg = null;
+
+  function setSidebarOpen(open) {
+    sidebarDrawerOpen = Boolean(open);
+    document.body.classList.toggle('sb-open', sidebarDrawerOpen);
+    const btn = $('#nav-sb-toggle');
+    if (btn) btn.setAttribute('aria-expanded', String(sidebarDrawerOpen));
+  }
+
+  function ensureSidebarDeleteDialog() {
+    if (sidebarDeleteDlg) return sidebarDeleteDlg;
+    const existing = $('#confirm-del-dlg');
+    if (existing) {
+      sidebarDeleteDlg = existing;
+      return existing;
+    }
+    const dlg = document.createElement('dialog');
+    dlg.id = 'confirm-del-dlg';
+    dlg.setAttribute('aria-labelledby', 'del-title');
+    dlg.innerHTML = `
+      <div class="dlg-left">
+        <div class="dlg-head">
+          <h2 id="del-title">Eliminar fogata</h2>
+          <button type="button" class="btn sm ghost" id="del-x" aria-label="Cerrar">${ic('x')}</button>
+        </div>
+        <p class="muted" id="del-msg">Esta acción borrará la sala, sus aportaciones y las reflexiones finales.</p>
+        <div class="acts" style="justify-content:flex-end">
+          <button type="button" class="btn" id="del-cancel">Cancelar</button>
+          <button type="button" class="btn pri" id="del-confirm">Sí, eliminar</button>
+        </div>
+      </div>`;
+    document.body.appendChild(dlg);
+    sidebarDeleteDlg = dlg;
+    return dlg;
+  }
+
+  function fmtShortDate(iso) {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+    } catch { return ''; }
+  }
+
+  function mountTeacherSidebar(opts = {}) {
+    const slot = opts.container || $('#teacher-sidebar');
+    if (!slot) return { refresh: async () => {} };
+
+    document.body.classList.add('has-sidebar');
+    if ($('#nav-sb-toggle')) $('#nav-sb-toggle').hidden = false;
+
+    let backdrop = $('#t-sb-backdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 't-sb-backdrop';
+      backdrop.className = 't-sb-backdrop';
+      document.body.appendChild(backdrop);
+      backdrop.addEventListener('click', () => setSidebarOpen(false));
+    }
+
+    let sessions = Array.isArray(opts.sessions) ? opts.sessions : [];
+    let query = '';
+    let pendingDelete = null;
+
+    const delDlg = ensureSidebarDeleteDialog();
+    const bindDelOnce = () => {
+      if (delDlg.dataset.sbBound) return;
+      delDlg.dataset.sbBound = '1';
+      $('#del-x', delDlg).innerHTML = ic('x');
+      $('#del-x', delDlg).onclick = () => delDlg.close();
+      $('#del-cancel', delDlg).onclick = () => delDlg.close();
+      delDlg.addEventListener('click', (e) => { if (e.target === delDlg) delDlg.close(); });
+    };
+    bindDelOnce();
+
+    function paint() {
+      const active = opts.active || '';
+      const currentCode = opts.currentCode || '';
+      const activeRoom = currentCode || getLastRoom() || (sessions[0]?.code || '');
+      const u = opts.user !== undefined ? opts.user : currentUser;
+      const installed = isAppInstalled();
+
+      const q = query.trim().toLowerCase();
+      const filtered = q
+        ? sessions.filter((s) =>
+            `${s.code || ''} ${s.area || ''} ${s.group_name || ''} ${s.question || ''}`.toLowerCase().includes(q)
+          )
+        : sessions;
+
+      slot.innerHTML = `
+        <div class="t-sb-head">
+          <a class="btn pri full" href="/preparar.html" id="sb-new-btn">${ic('plus')} Nueva fogata</a>
+          <button type="button" class="btn sm ghost t-sb-close" id="sb-close" aria-label="Cerrar menú">${ic('x')}</button>
+        </div>
+
+        <nav class="t-sb-nav" aria-label="Accesos docentes">
+          <div class="t-sb-lbl">Accesos</div>
+          <a class="t-sb-link ${active === 'preparar' ? 'on' : ''}" href="/preparar.html">
+            ${ic('flame')}<span>Nueva fogata</span>
+          </a>
+          ${activeRoom ? `
+            <a class="t-sb-link ${active === 'docente' ? 'on' : ''}" href="${teacherUrl(activeRoom)}">
+              ${ic('sliders')}<span>Panel en vivo</span><em class="t-sb-code">${esc(activeRoom)}</em>
+            </a>` : ''}
+          <a class="t-sb-link" href="${activeRoom ? screenUrl(activeRoom) : '/pantalla.html'}" ${activeRoom ? 'target="_blank" rel="noopener"' : ''}>
+            ${ic('screen')}<span>Proyectar pantalla</span>${activeRoom ? `<em class="t-sb-code">${esc(activeRoom)}</em>` : ''}
+          </a>
+          <a class="t-sb-link" href="/pantalla.html">
+            ${ic('expand')}<span>Elegir sala a proyectar</span>
+          </a>
+          <a class="t-sb-link" href="${activeRoom ? studentUrl(activeRoom) : '/estudiante.html'}" target="_blank" rel="noopener">
+            ${ic('phone')}<span>Vista estudiante</span>
+          </a>
+          <a class="t-sb-link ${active === 'acuerdos' ? 'on' : ''}" href="/acuerdos.html">
+            ${ic('shield')}<span>Acuerdos de aula</span>
+          </a>
+          <a class="t-sb-link" href="/index.html">
+            ${ic('home')}<span>Inicio</span>
+          </a>
+        </nav>
+
+        <div class="t-sb-hist">
+          <div class="t-sb-hist-head">
+            <span class="t-sb-lbl" style="margin:0">Historial de fogatas</span>
+            <span class="badge ${sessions.length ? '' : 'zero'}">${sessions.length}</span>
+          </div>
+          ${sessions.length > 3 ? `
+            <div class="t-sb-search">
+              ${ic('search')}
+              <input type="text" id="sb-search" placeholder="Buscar materia, grupo o código..." value="${esc(query)}" aria-label="Buscar en historial de fogatas">
+            </div>` : ''}
+          <div class="t-sb-list" id="sb-hist-list">
+            ${filtered.length ? filtered.map((s) => {
+              const isCur = currentCode && s.code === currentCode;
+              return `
+                <div class="t-sb-item ${isCur ? 'on' : ''}">
+                  <a class="t-sb-item-main" href="${teacherUrl(s.code)}">
+                    <div class="t-sb-item-top">
+                      <span class="t-sb-code">${esc(s.code)}</span>
+                      ${s.area ? `<span class="t-sb-tag">${esc(s.area)}</span>` : ''}
+                      ${s.group_name ? `<span class="t-sb-tag">${esc(s.group_name)}</span>` : ''}
+                      <span class="t-sb-date">${esc(fmtShortDate(s.created_at))}</span>
+                    </div>
+                    <p class="t-sb-q">${esc(s.question || 'Sin pregunta')}</p>
+                  </a>
+                  <div class="t-sb-item-acts">
+                    <a class="t-sb-icbtn" href="${screenUrl(s.code)}" target="_blank" rel="noopener" title="Proyectar sala ${esc(s.code)}" aria-label="Proyectar sala ${esc(s.code)}">${ic('screen')}</a>
+                    <button type="button" class="t-sb-icbtn danger" data-sb-del="${esc(s.code)}" title="Eliminar sala ${esc(s.code)}" aria-label="Eliminar sala ${esc(s.code)}">${ic('trash')}</button>
+                  </div>
+                </div>`;
+            }).join('') : `
+              <div class="t-sb-empty">
+                ${q ? 'No se encontraron fogatas con esa búsqueda.' : 'Aún no tienes fogatas guardadas.'}
+              </div>`}
+          </div>
+          ${!u ? `
+            <div class="t-sb-guest">
+              <span>Modo rápido en este navegador.</span>
+              <button type="button" class="btn sm full" id="sb-mk-acc">${ic('user')} Crear cuenta para guardar</button>
+            </div>` : ''}
+        </div>
+
+        <div class="t-sb-foot">
+          ${installed ? '' : `
+            <button type="button" class="btn sm full ${deferredInstallPrompt ? 'pri' : ''}" id="sb-install">
+              ${ic('download')} ${deferredInstallPrompt ? 'Instalar app' : 'Descargar app'}
+            </button>`}
+        </div>`;
+
+      $('#sb-close', slot)?.addEventListener('click', () => setSidebarOpen(false));
+      $('#sb-install', slot)?.addEventListener('click', () => triggerInstall());
+      $('#sb-mk-acc', slot)?.addEventListener('click', () => openLoginModal({ tab: 'signup', role: 'teacher' }));
+
+      if (active === 'preparar' && opts.onNewClick) {
+        $('#sb-new-btn', slot)?.addEventListener('click', (e) => {
+          e.preventDefault();
+          setSidebarOpen(false);
+          opts.onNewClick();
+        });
+      }
+
+      const searchEl = $('#sb-search', slot);
+      if (searchEl) {
+        searchEl.addEventListener('input', (e) => {
+          query = e.target.value;
+          const pos = e.target.selectionStart;
+          paint();
+          const next = $('#sb-search', slot);
+          if (next) {
+            next.focus();
+            next.setSelectionRange(pos, pos);
+          }
+        });
+      }
+
+      $$('[data-sb-del]', slot).forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const target = sessions.find((x) => x.code === btn.dataset.sbDel);
+          if (!target) return;
+          pendingDelete = target;
+          $('#del-msg', delDlg).textContent = `Se eliminará la sala ${target.code} junto con sus aportaciones y reflexiones.`;
+          $('#del-confirm', delDlg).onclick = async () => {
+            if (!pendingDelete) return;
+            const item = pendingDelete;
+            pendingDelete = null;
+            delDlg.close();
+            try {
+              await deleteTeacherSession(item, u);
+              sessions = sessions.filter((x) => x.code !== item.code);
+              paint();
+              drawHeader();
+              toast('Fogata eliminada');
+              if (opts.onDelete) opts.onDelete(item);
+              if (currentCode && item.code === currentCode) {
+                window.location.href = '/preparar.html';
+              }
+            } catch (err) {
+              console.error(err);
+              toast('No se pudo eliminar');
+            }
+          };
+          delDlg.showModal();
+        });
+      });
+    }
+
+    async function refresh(nextSessions, nextUser) {
+      if (nextUser !== undefined) opts.user = nextUser;
+      if (Array.isArray(nextSessions)) {
+        sessions = nextSessions;
+      } else {
+        sessions = await fetchTeacherSessions(opts.user !== undefined ? opts.user : currentUser);
+      }
+      paint();
+    }
+
+    paint();
+    if (!Array.isArray(opts.sessions)) {
+      refresh();
+    }
+
+    window.addEventListener('fogata:installready', paint);
+    return { refresh, paint, setOpen: setSidebarOpen };
+  }
+
   // Barra superior dinámica según rol (Visitante / Estudiante con cuenta / Docente completo)
   function drawHeader() {
     const slot = $('#app-header');
@@ -835,13 +1302,15 @@
     const teacherMode = isTeacher(currentUser, currentProfile);
     const signedInStudent = Boolean(currentUser) && !teacherMode;
     const lastRoom = getLastRoom();
+    const hasSidebar = document.body.classList.contains('has-sidebar');
+    const installed = isAppInstalled();
 
     let links;
     if (teacherMode) {
       links = [
         ['preparar', '/preparar.html', 'Mis fogatas'],
         ...(lastRoom ? [['docente', `/docente.html?s=${encodeURIComponent(lastRoom)}`, `Sala ${lastRoom}`]] : []),
-        ['pantalla', lastRoom ? `/pantalla.html?s=${encodeURIComponent(lastRoom)}` : '/pantalla.html', 'Proyector'],
+        ['pantalla', '/pantalla.html', 'Proyector'],
         ['acuerdos', '/acuerdos.html', 'Acuerdos']
       ];
     } else {
@@ -856,9 +1325,14 @@
     const avatar = currentUser?.user_metadata?.avatar_url;
     const initials = displayName.trim().slice(0, 2).toUpperCase();
 
+    const installBtnHtml = !installed
+      ? `<button type="button" class="btn sm ${deferredInstallPrompt ? 'pri' : 'ghost nav-inst-btn'}" id="nav-install" title="Instalar app en tu dispositivo">${ic('download')}<span>${deferredInstallPrompt ? 'Instalar' : 'App'}</span></button>`
+      : '';
+
     let authHtml;
     if (teacherMode || signedInStudent) {
       authHtml = `<div class="nav-auth">
+        ${installBtnHtml}
         <div class="user-chip ${signedInStudent ? 'stu' : ''}" title="${esc(displayName)}">
           <span class="av-sm">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials)}</span>
           <span>${esc(displayName)}</span>
@@ -867,6 +1341,7 @@
       </div>`;
     } else {
       authHtml = `<div class="nav-auth">
+        ${installBtnHtml}
         <button type="button" class="btn sm pri" id="nav-signin">Iniciar sesión</button>
       </div>`;
     }
@@ -877,6 +1352,7 @@
 <div class="stripe"></div>
 <header class="top ${teacherMode ? 'is-teacher' : ''}" id="site-header">
   <div class="top-in">
+    <button type="button" class="btn sm ghost sb-toggle-btn" id="nav-sb-toggle" aria-label="Abrir menú lateral e historial" aria-expanded="${sidebarDrawerOpen}" ${hasSidebar ? '' : 'hidden'}>${ic('menu')}</button>
     <a class="brand" href="${brandHref}">
       <span class="logo" aria-hidden="true"></span>
       <span class="brand-txt">
@@ -891,6 +1367,8 @@
   </div>
 </header>`;
 
+    $('#nav-sb-toggle', slot)?.addEventListener('click', () => setSidebarOpen(!sidebarDrawerOpen));
+    $('#nav-install', slot)?.addEventListener('click', () => triggerInstall());
     $('#nav-signin', slot)?.addEventListener('click', () => openLoginModal({ tab: 'login' }));
     $('#nav-signout', slot)?.addEventListener('click', async () => {
       await signOut();
@@ -914,6 +1392,9 @@
       window.addEventListener('scroll', () => {
         $('#site-header')?.classList.toggle('scrolled', window.scrollY > 8);
       }, { passive: true });
+      window.addEventListener('fogata:installready', () => {
+        if (currentNavActive) drawHeader();
+      });
     }
 
     if (!authSyncBound) {
@@ -953,9 +1434,11 @@
       <a href="/index.html">Inicio</a>
       <a href="/estudiante.html">Participar</a>
       <a href="/acuerdos.html">Acuerdos</a>
+      <button type="button" class="foot-link-btn" id="foot-install">${ic('download')} Instalar app</button>
     </div>
   </div>
 </footer>`;
+    $('#foot-install', slot)?.addEventListener('click', () => triggerInstall());
   }
 
   function initReveal() {
@@ -997,6 +1480,16 @@
     authErrorText,
     getLastRoom,
     setLastRoom,
+    getLocalHistory,
+    saveLocalHistoryItem,
+    removeLocalHistoryItem,
+    fetchTeacherSessions,
+    deleteTeacherSession,
+    mountTeacherSidebar,
+    setSidebarOpen,
+    isAppInstalled,
+    triggerInstall,
+    openInstallModal,
     getDeviceId,
     getAlias,
     setAlias,

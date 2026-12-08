@@ -3,12 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Espacio docente — La pantalla como fogata</title>
-  <meta name="theme-color" content="#A32A2F">
+  <title>Nueva fogata — La pantalla como fogata</title>
+  <meta name="theme-color" content="#FBF8F3">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,24 +19,14 @@
 </head>
 <body>
   <div id="app-header"></div>
-  <main id="main-content" class="prep-wrap">
-    <div id="app-main">
-      <div class="empty">Cargando...</div>
-    </div>
-  </main>
-  <dialog id="confirm-del-dlg" aria-labelledby="del-title">
-    <div class="dlg-left">
-      <div class="dlg-head">
-        <h2 id="del-title">Eliminar fogata</h2>
-        <button type="button" class="btn sm ghost" id="del-x" aria-label="Cerrar"></button>
+  <div id="teacher-shell" class="teacher-shell no-sb">
+    <aside id="teacher-sidebar" class="t-sidebar" aria-label="Menú docente e historial" hidden></aside>
+    <main id="main-content" class="t-main">
+      <div id="app-main" class="prep-wrap">
+        <div class="empty">Cargando...</div>
       </div>
-      <p class="muted" id="del-msg">Esta acción borrará la sala, sus aportaciones y las reflexiones finales.</p>
-      <div class="acts" style="justify-content:flex-end">
-        <button type="button" class="btn" id="del-cancel">Cancelar</button>
-        <button type="button" class="btn pri" id="del-confirm">Sí, eliminar</button>
-      </div>
-    </div>
-  </dialog>
+    </main>
+  </div>
   <div id="app-footer"></div>
   <div id="toast" role="status" aria-live="polite"></div>
 
@@ -49,13 +41,13 @@
       F.renderHeader('preparar');
       F.renderFooter();
 
+      const shell = F.$('#teacher-shell');
+      const sidebarEl = F.$('#teacher-sidebar');
       const main = F.$('#app-main');
-      const delDlg = F.$('#confirm-del-dlg');
-      F.$('#del-x').innerHTML = F.ic('x');
 
       let user = null;
       let mySessions = [];
-      let pendingDeleteId = null;
+      let sidebarCtrl = null;
       let authTab = 'login';
       let authMsg = null;
       let authBusy = false;
@@ -65,23 +57,26 @@
         template: 'historia',
         area: 'Historia',
         groupName: '',
-        question: F.TEMPLATES.historia.q,
+        question: '',
         allowImages: true,
         oralSeconds: 120
       };
 
+      function showSidebar(show) {
+        shell.classList.toggle('no-sb', !show);
+        sidebarEl.hidden = !show;
+        document.body.classList.toggle('has-sidebar', show);
+        const toggleBtn = F.$('#nav-sb-toggle');
+        if (toggleBtn) toggleBtn.hidden = !show;
+        if (!show) F.setSidebarOpen(false);
+      }
+
       async function loadSessions() {
-        if (!user) { mySessions = []; return; }
-        const { data, error } = await F.sb
-          .from('sessions')
-          .select('id,code,area,group_name,question,created_at')
-          .eq('owner_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(12);
-        if (!error) mySessions = data || [];
+        mySessions = await F.fetchTeacherSessions(user);
       }
 
       function renderStudentBlocked() {
+        showSidebar(false);
         main.innerHTML = `
           <div class="card auth-card">
             <span class="logo" aria-hidden="true"></span>
@@ -97,6 +92,7 @@
       }
 
       function renderAuth() {
+        showSidebar(false);
         main.innerHTML = `
           <div class="card auth-card" style="text-align:left">
             <div style="text-align:center;display:grid;gap:8px;justify-items:center">
@@ -227,48 +223,61 @@
           }
         });
 
-        F.$('#btn-guest')?.addEventListener('click', () => {
+        F.$('#btn-guest')?.addEventListener('click', async () => {
           F.setRole('teacher');
+          await loadSessions();
           F.renderHeader('preparar');
           renderWorkspace();
         });
       }
 
       function renderWorkspace() {
-        const name = user ? F.getDisplayName() : 'Sesión docente rápida';
-        const avatar = user?.user_metadata?.avatar_url;
-        const initials = name.trim().slice(0, 2).toUpperCase();
+        showSidebar(true);
+
+        if (!sidebarCtrl) {
+          sidebarCtrl = F.mountTeacherSidebar({
+            container: sidebarEl,
+            active: 'preparar',
+            user,
+            sessions: mySessions,
+            onNewClick: () => {
+              const qEl = F.$('#c-q');
+              if (qEl) {
+                qEl.focus();
+                qEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            },
+            onDelete: (item) => {
+              mySessions = mySessions.filter((s) => s.code !== item.code);
+              const mobBtn = F.$('#btn-open-hist');
+              if (mobBtn) mobBtn.innerHTML = `${F.ic('clock')} Historial (${mySessions.length})`;
+            }
+          });
+        } else {
+          sidebarCtrl.refresh(mySessions, user);
+        }
 
         main.innerHTML = `
-          <div class="page-intro">
-            <h1>Espacio docente</h1>
-            ${F.getLastRoom() ? `<a class="btn sm" href="${F.teacherUrl(F.getLastRoom())}">${F.ic('sliders')} Volver a sala ${F.esc(F.getLastRoom())}</a>` : ''}
-          </div>
-
-          <div class="user-bar">
-            <div class="av">${avatar ? `<img src="${F.esc(avatar)}" alt="">` : F.esc(initials)}</div>
-            <div class="u-info">
-              <b>${F.esc(name)}</b>
-              <small>${user ? F.esc(user.email || '') : 'Modo rápido en este navegador (crea una cuenta para guardar tu historial)'}</small>
+          <section class="card pad">
+            <div class="sh">
+              <h1>Nueva fogata</h1>
+              <button type="button" class="btn sm mobile-hist-btn" id="btn-open-hist">${F.ic('clock')} Historial (${mySessions.length})</button>
             </div>
-            ${user
-              ? `<button type="button" class="btn sm" id="btn-out">${F.ic('logout')} Salir</button>`
-              : `<button type="button" class="btn pri sm" id="btn-mk-acc">${F.ic('user')} Crear cuenta docente</button>`}
-          </div>
 
-          <section class="card pad" style="margin-bottom:24px">
-            <div class="sh"><h2>Nueva fogata</h2></div>
-            <div class="tpl-grid" id="tpl-grid">
-              ${Object.entries(F.TEMPLATES).map(([k, t]) => `
-                <button type="button" class="tc" data-tpl="${k}" aria-pressed="${form.template === k}">
-                  ${F.ic(t.ic)}<b>${t.n}</b><span>${t.q ? F.esc(t.q) : 'Escribe tu propia pregunta'}</span>
-                </button>`).join('')}
+            <div class="fld">
+              <span class="f">Materia</span>
+              <div class="tpl-grid" id="tpl-grid" role="group" aria-label="Elegir materia">
+                ${Object.entries(F.TEMPLATES).map(([k, t]) => `
+                  <button type="button" class="tc" data-tpl="${k}" aria-pressed="${form.template === k}">
+                    ${F.ic(t.ic)}<b>${t.n}</b>
+                  </button>`).join('')}
+              </div>
             </div>
 
             <form id="f-create">
               <div class="fld">
-                <label class="f" for="c-q">Pregunta para el grupo</label>
-                <textarea id="c-q" class="qbox" placeholder="Ej. ¿Por qué ocurrió este evento?" required>${F.esc(form.question)}</textarea>
+                <label class="f" for="c-q">Hacer una pregunta</label>
+                <textarea id="c-q" class="qbox" placeholder="¿Qué pregunta quieres hacer al grupo?" required>${F.esc(form.question)}</textarea>
               </div>
               <div class="row2">
                 <div class="fld">
@@ -289,40 +298,19 @@
                 <button class="btn pri lg" type="submit" id="btn-go">${F.ic('flame')} Crear fogata</button>
               </div>
             </form>
-          </section>
+          </section>`;
 
-          ${user ? `
-            <section>
-              <div class="sh"><h2>Mis fogatas</h2><span class="badge ${mySessions.length ? '' : 'zero'}">${mySessions.length}</span></div>
-              ${mySessions.length ? `<div class="sess-list">${mySessions.map((s) => `
-                <div class="sess-item">
-                  <span class="code-tag">${F.esc(s.code)}</span>
-                  <div class="s-meta">
-                    <b>${F.esc(s.question)}</b>
-                    <div class="meta-row">
-                      ${s.area ? `<span>${F.esc(s.area)}</span>` : ''}
-                      ${s.group_name ? `<span>${F.esc(s.group_name)}</span>` : ''}
-                      <span>${new Date(s.created_at).toLocaleDateString('es-MX')}</span>
-                    </div>
-                  </div>
-                  <div class="acts">
-                    <a class="btn pri sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Abrir panel</a>
-                    <a class="btn sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank">${F.ic('screen')} Proyector</a>
-                    <button type="button" class="btn sm ghost danger" data-del="${s.id}" data-code="${F.esc(s.code)}" aria-label="Eliminar sala ${F.esc(s.code)}">${F.ic('trash')}</button>
-                  </div>
-                </div>`).join('')}</div>`
-                : `<div class="empty">${F.ic('flame')}Aún no tienes fogatas guardadas. Crea la primera arriba.</div>`}
-            </section>` : ''}
-        `;
+        F.$('#btn-open-hist')?.addEventListener('click', () => F.setSidebarOpen(true));
 
-        F.$('#btn-out')?.addEventListener('click', async () => {
-          await F.signOut();
-          window.location.href = '/index.html';
-        });
+        const qInput = F.$('#c-q');
+        const areaInput = F.$('#c-area');
+        const grpInput = F.$('#c-grp');
+        const imgInput = F.$('#c-img');
 
-        F.$('#btn-mk-acc')?.addEventListener('click', () => {
-          F.openLoginModal({ tab: 'signup', role: 'teacher' });
-        });
+        qInput.addEventListener('input', () => { form.question = qInput.value; });
+        areaInput.addEventListener('input', () => { form.area = areaInput.value; });
+        grpInput.addEventListener('input', () => { form.groupName = grpInput.value; });
+        imgInput.addEventListener('change', () => { form.allowImages = imgInput.checked; });
 
         F.$$('[data-tpl]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -330,15 +318,16 @@
             const t = F.TEMPLATES[k];
             form.template = k;
             form.area = k === 'libre' ? '' : t.n;
-            form.question = t.q;
-            renderWorkspace();
+            areaInput.value = form.area;
+            F.$$('[data-tpl]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tpl === k)));
+            qInput.focus();
           });
         });
 
         F.$('#f-create').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const q = F.$('#c-q').value.trim();
-          if (!q) { F.toast('Escribe una pregunta'); return; }
+          const q = qInput.value.trim();
+          if (!q) { F.toast('Escribe una pregunta'); qInput.focus(); return; }
           const btn = F.$('#btn-go');
           btn.disabled = true;
           btn.textContent = 'Creando...';
@@ -347,10 +336,10 @@
               ownerId: user?.id || null,
               ownerName: user ? F.getDisplayName() : 'Docente',
               template: form.template,
-              area: F.$('#c-area').value.trim(),
-              groupName: F.$('#c-grp').value.trim(),
+              area: areaInput.value.trim(),
+              groupName: grpInput.value.trim(),
               question: q,
-              allowImages: F.$('#c-img').checked,
+              allowImages: imgInput.checked,
               isDemo: !user
             });
             F.setRole('teacher');
@@ -362,30 +351,7 @@
             btn.innerHTML = `${F.ic('flame')} Crear fogata`;
           }
         });
-
-        F.$$('[data-del]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            pendingDeleteId = btn.dataset.del;
-            F.$('#del-msg').textContent = `Se eliminará la sala ${btn.dataset.code} junto con sus aportaciones y reflexiones.`;
-            delDlg.showModal();
-          });
-        });
       }
-
-      F.$('#del-x').onclick = () => delDlg.close();
-      F.$('#del-cancel').onclick = () => delDlg.close();
-      delDlg.addEventListener('click', (e) => { if (e.target === delDlg) delDlg.close(); });
-      F.$('#del-confirm').addEventListener('click', async () => {
-        if (!pendingDeleteId) return;
-        const id = pendingDeleteId;
-        pendingDeleteId = null;
-        delDlg.close();
-        const { error } = await F.sb.from('sessions').delete().eq('id', id);
-        if (error) { F.toast('No se pudo eliminar'); return; }
-        await loadSessions();
-        renderWorkspace();
-        F.toast('Fogata eliminada');
-      });
 
       async function boot() {
         try {
@@ -401,10 +367,11 @@
               renderStudentBlocked();
               return;
             }
-            F.renderHeader('preparar');
             await loadSessions();
+            F.renderHeader('preparar');
             renderWorkspace();
           } else if (F.getRole() === 'teacher') {
+            await loadSessions();
             F.renderHeader('preparar');
             renderWorkspace();
           } else {

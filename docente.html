@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Panel docente — La pantalla como fogata</title>
-  <meta name="theme-color" content="#A32A2F">
+  <meta name="theme-color" content="#FBF8F3">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,11 +19,14 @@
 </head>
 <body>
   <div id="app-header"></div>
-  <main id="main-content" class="wrap" style="padding-top:24px;padding-bottom:60px">
-    <div id="doc-main">
-      <div class="empty">Cargando sesión...</div>
-    </div>
-  </main>
+  <div id="teacher-shell" class="teacher-shell">
+    <aside id="teacher-sidebar" class="t-sidebar" aria-label="Menú docente e historial"></aside>
+    <main id="main-content" class="t-main">
+      <div class="doc-wrap" id="doc-main">
+        <div class="empty">Cargando sesión...</div>
+      </div>
+    </main>
+  </div>
   <dialog id="dlg"><div class="dlg" id="dlg-b"></div></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
 
@@ -46,6 +51,23 @@
       F.setRole('teacher');
       F.setLastRoom(code);
       F.renderHeader('docente');
+
+      const shell = F.$('#teacher-shell');
+      const sidebarEl = F.$('#teacher-sidebar');
+      let sidebarCtrl = F.mountTeacherSidebar({
+        container: sidebarEl,
+        active: 'docente',
+        currentCode: code
+      });
+
+      function setSidebarVisible(show) {
+        shell.classList.toggle('no-sb', !show);
+        sidebarEl.hidden = !show;
+        document.body.classList.toggle('has-sidebar', show);
+        const toggleBtn = F.$('#nav-sb-toggle');
+        if (toggleBtn) toggleBtn.hidden = !show;
+        if (!show) F.setSidebarOpen(false);
+      }
 
       let session = null;
       let items = [];
@@ -200,7 +222,7 @@
             <div class="acts">
               <span class="stat ${presence.screens ? 'on' : ''}" id="hb-screen"><i class="dot"></i>Pantalla: <em style="font-style:normal">${presence.screens ? 'Conectada' : 'Sin conectar'}</em></span>
               <span class="stat ${presence.students ? 'on' : ''}" id="hb-st"><i class="dot"></i>Alumnos: <em style="font-style:normal">${presence.students}</em></span>
-              <a class="btn pri sm" href="${F.screenUrl(session.code)}" target="_blank">${F.ic('screen')} Abrir pantalla</a>
+              <a class="btn pri sm" href="${F.screenUrl(session.code)}" target="_blank">${F.ic('screen')} Proyectar pantalla</a>
               <button type="button" class="btn sm" data-act="qr">${F.ic('qr')} Ver QR</button>
             </div>
           </div>
@@ -377,12 +399,16 @@
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 
       async function boot() {
+        const u = await F.getUser();
         const ok = await reloadAll();
-        if (!ok) return;
+        if (!ok) {
+          sidebarCtrl.refresh(null, u);
+          return;
+        }
 
         if (session.owner_id) {
-          const u = await F.getUser();
           if (!u || u.id !== session.owner_id) {
+            setSidebarVisible(false);
             main.innerHTML = `
               <div class="card auth-card">
                 <span class="logo" aria-hidden="true"></span>
@@ -396,6 +422,9 @@
           }
         }
 
+        setSidebarVisible(true);
+        F.saveLocalHistoryItem(session);
+        sidebarCtrl.refresh(null, u);
         render(true);
 
         F.subscribeRoom(session, 'teacher', {

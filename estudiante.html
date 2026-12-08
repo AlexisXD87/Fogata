@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Participar — La pantalla como fogata</title>
-  <meta name="theme-color" content="#A32A2F">
+  <meta name="theme-color" content="#FBF8F3">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -87,6 +89,7 @@
                 ${u
                   ? `<button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
                   : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Crear cuenta o iniciar sesión</button>`}
+                ${!F.isAppInstalled() ? `<button type="button" class="btn ghost sm" id="b-st-inst">${F.ic('download')} Instalar app</button>` : ''}
                 <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
               </div>
             </form>
@@ -99,6 +102,7 @@
           window.location.href = `/estudiante.html?s=${encodeURIComponent(c)}`;
         });
         F.$('#b-st-acc')?.addEventListener('click', () => F.openLoginModal({ tab: 'signup', role: 'student' }));
+        F.$('#b-st-inst')?.addEventListener('click', () => F.triggerInstall());
         F.$('#b-st-out')?.addEventListener('click', async () => {
           await F.signOut();
           renderCodePrompt();

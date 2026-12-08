@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Pantalla central — La pantalla como fogata</title>
-  <meta name="theme-color" content="#A32A2F">
+  <meta name="theme-color" content="#FBF8F3">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,6 +18,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body class="screen-page">
+  <div id="app-header"></div>
   <main id="scr-root"></main>
   <dialog id="dlg"><div class="dlg" id="dlg-b"></div></dialog>
   <dialog id="focus-dlg" class="focus-dlg"><div class="dlg-focus" id="focus-b"></div></dialog>
@@ -35,24 +38,83 @@
       const focusDlg = F.$('#focus-dlg');
       const code = F.getRoomCodeFromUrl();
 
-      if (!code) {
+      async function renderSelector() {
+        F.renderHeader('pantalla');
+        const user = await F.getUser();
+        const teacher = F.isTeacher();
+        const sessions = teacher ? await F.fetchTeacherSessions(user) : [];
+        const backHref = teacher ? '/preparar.html' : '/index.html';
+        const backLabel = teacher ? 'Volver al menú docente' : 'Volver al inicio';
+
         root.innerHTML = `
-          <div class="prep-wrap">
-            <form class="card auth-card" id="f-scr-code">
-              <span class="logo" aria-hidden="true"></span>
-              <h1>Pantalla central</h1>
-              <p class="muted">Escribe el código de la sala para proyectarla en el salón.</p>
-              <label class="f" for="s-code" style="text-align:left;margin-bottom:-6px">Código de sala</label>
-              <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" style="text-align:center;font-size:1.5rem;font-weight:700;letter-spacing:.18em" required>
-              <button class="btn pri lg full" type="submit">Proyectar</button>
-              <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
-            </form>
+          <div class="prep-wrap scr-pick-wrap">
+            <div class="scr-pick-top">
+              <a class="btn sm ghost" href="${backHref}">${F.ic('back')} ${backLabel}</a>
+            </div>
+
+            <div class="scr-pick-head">
+              <span class="scr-pick-ic" aria-hidden="true">${F.ic('screen')}</span>
+              <div>
+                <h1>Pantalla para proyectar</h1>
+                <p class="muted">Abre esta vista en la computadora del proyector o pantalla del salón para mostrar la pregunta, el QR y las aportaciones en vivo.</p>
+              </div>
+            </div>
+
+            <div class="scr-pick-grid ${teacher ? '' : 'single'}">
+              <form class="card pad scr-code-card" id="f-scr-code">
+                <h2>Proyectar con código</h2>
+                <p class="muted" style="font-size:var(--text-sm)">Escribe el código de 5 dígitos de la sala que deseas proyectar.</p>
+                <div class="fld" style="margin:0">
+                  <label class="f" for="s-code">Código de sala</label>
+                  <input type="tel" id="s-code" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" style="text-align:center;font-size:1.5rem;font-weight:700;letter-spacing:.18em" required>
+                </div>
+                <button class="btn pri lg full" type="submit">${F.ic('screen')} Proyectar ahora</button>
+                <a class="btn full" href="${backHref}">${F.ic('back')} ${backLabel}</a>
+              </form>
+
+              ${teacher ? `
+                <section class="card pad scr-list-card">
+                  <div class="sh">
+                    <h2>Tus fogatas listas para proyectar</h2>
+                    <span class="badge ${sessions.length ? '' : 'zero'}">${sessions.length}</span>
+                  </div>
+                  ${sessions.length ? `
+                    <div class="sess-list">
+                      ${sessions.slice(0, 12).map((s) => `
+                        <div class="sess-item">
+                          <span class="code-tag">${F.esc(s.code)}</span>
+                          <div class="s-meta">
+                            <b>${F.esc(s.question)}</b>
+                            <div class="meta-row">
+                              ${s.area ? `<span>${F.esc(s.area)}</span>` : ''}
+                              ${s.group_name ? `<span>${F.esc(s.group_name)}</span>` : ''}
+                              ${s.created_at ? `<span>${new Date(s.created_at).toLocaleDateString('es-MX')}</span>` : ''}
+                            </div>
+                          </div>
+                          <div class="acts">
+                            <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}">${F.ic('screen')} Proyectar</a>
+                            <a class="btn sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Panel</a>
+                          </div>
+                        </div>`).join('')}
+                    </div>` : `
+                    <div class="empty">
+                      ${F.ic('flame')}
+                      <span>Todavía no tienes fogatas creadas.</span>
+                      <a class="btn pri sm" href="/preparar.html" style="margin-top:6px">${F.ic('plus')} Crear nueva fogata</a>
+                    </div>`}
+                </section>` : ''}
+            </div>
           </div>`;
+
         F.$('#f-scr-code').addEventListener('submit', (e) => {
           e.preventDefault();
           const c = F.$('#s-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (c) window.location.href = `/pantalla.html?s=${encodeURIComponent(c)}`;
         });
+      }
+
+      if (!code) {
+        renderSelector();
         return;
       }
 
@@ -63,7 +125,14 @@
       async function reloadAll() {
         const s = await F.fetchSessionByCode(code);
         if (!s) {
-          root.innerHTML = `<div class="prep-wrap"><div class="empty"><h1>Sala ${F.esc(code)} no encontrada</h1><a class="btn pri" href="/pantalla.html">Probar otro código</a></div></div>`;
+          const teacher = F.isTeacher();
+          root.innerHTML = `<div class="prep-wrap"><div class="empty">
+            <h1>Sala ${F.esc(code)} no encontrada</h1>
+            <div class="acts" style="margin-top:8px">
+              <a class="btn pri" href="/pantalla.html">Elegir otra sala</a>
+              <a class="btn" href="${teacher ? '/preparar.html' : '/index.html'}">${teacher ? 'Volver al menú docente' : 'Volver al inicio'}</a>
+            </div>
+          </div></div>`;
           return false;
         }
         session = s;
@@ -114,6 +183,7 @@
         const oralOn = session.oral_running || session.oral_left !== (session.oral_seconds || 120);
         const syn = session.synthesis || {};
         const stuUrl = F.studentUrl(session.code);
+        const teacher = F.isTeacher();
 
         root.innerHTML = `<div class="scr">
           <div class="scr-top">
@@ -171,7 +241,13 @@
           <div class="scr-tools">
             <button type="button" class="btn sm" id="b-qr">${F.ic('qr')} Mostrar QR grande</button>
             <button type="button" class="btn sm" id="b-fs">${F.ic('expand')} Pantalla completa</button>
-            <a class="btn sm ghost" href="/index.html">${F.ic('home')} Inicio</a>
+            <span style="flex:1"></span>
+            ${teacher ? `
+              <a class="btn sm" href="${F.teacherUrl(session.code)}">${F.ic('sliders')} Panel docente</a>
+              <a class="btn sm ghost" href="/preparar.html">${F.ic('back')} Menú docente</a>
+            ` : `
+              <a class="btn sm ghost" href="/index.html">${F.ic('home')} Inicio</a>
+            `}
           </div>
         </div>`;
 
@@ -236,6 +312,7 @@
       });
 
       async function boot() {
+        await F.getUser();
         const ok = await reloadAll();
         if (!ok) return;
         render();
