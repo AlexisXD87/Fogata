@@ -73,11 +73,17 @@
 
       function renderCodePrompt(errorMsg = '') {
         const u = F.getCurrentUser();
+        const teacher = F.isTeacher();
         const studentName = u ? F.getDisplayName() : '';
+        const backHref = teacher ? '/preparar.html' : '/index.html';
+        const backLabel = teacher ? 'Regresar a mis fogatas' : 'Regresar al inicio';
         root.innerHTML = `
-          <div style="margin:auto 0;padding:20px 0">
+          <div style="margin:auto 0;padding:12px 0 24px">
+            <div class="doc-back-row">
+              <a class="btn sm ghost" href="${backHref}">${F.ic('back')} ${backLabel}</a>
+            </div>
             <form class="card pad" id="f-code" style="display:grid;gap:14px;text-align:center">
-              <a href="/index.html" aria-label="Inicio" style="margin:0 auto"><span class="logo" style="height:60px" aria-hidden="true"></span></a>
+              <a href="${backHref}" aria-label="Inicio" style="margin:0 auto"><span class="logo" style="height:56px" aria-hidden="true"></span></a>
               <h1>Entrar a la fogata</h1>
               <p class="muted">${studentName ? `Hola, ${F.esc(studentName)}. Escribe el código de la sala.` : 'Escribe el código que aparece en la pantalla del salón.'}</p>
               <label class="f" for="in-code" style="text-align:left;margin-bottom:-6px">Código de sala</label>
@@ -85,10 +91,11 @@
                 style="text-align:center;font-size:1.55rem;font-weight:700;letter-spacing:.2em" required>
               ${errorMsg ? `<p role="alert" style="color:var(--red);font-weight:600;font-size:var(--text-sm)">${F.esc(errorMsg)}</p>` : ''}
               <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
-              <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--line)">
+              <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--line)">
                 ${u
-                  ? `<button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
-                  : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Crear cuenta o iniciar sesión</button>`}
+                  ? `${teacher ? `<a class="btn sm" href="/preparar.html">${F.ic('sliders')} Ir a mis fogatas</a>` : ''}
+                     <button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
+                  : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Iniciar sesión o crear cuenta</button>`}
               </div>
             </form>
           </div>`;
@@ -99,7 +106,7 @@
           if (!c) return;
           window.location.href = `/estudiante.html?s=${encodeURIComponent(c)}`;
         });
-        F.$('#b-st-acc')?.addEventListener('click', () => F.openLoginModal({ tab: 'signup', role: 'student' }));
+        F.$('#b-st-acc')?.addEventListener('click', () => F.openLoginModal({ tab: 'login', role: 'student' }));
         F.$('#b-st-out')?.addEventListener('click', async () => {
           await F.signOut();
           renderCodePrompt();
@@ -431,12 +438,17 @@
       }
 
       async function boot() {
-        await F.getUser().catch(() => null);
+        F.initAuthSync();
         if (!code) {
           renderCodePrompt();
-          window.addEventListener('fogata:authchange', () => { if (!code) renderCodePrompt(); });
+          window.addEventListener('fogata:authchange', () => {
+            if (!code && !document.querySelector('#auth-role-dlg[open]')) renderCodePrompt();
+          });
+          await F.getUser().catch(() => null);
+          if (!code && !document.querySelector('#auth-role-dlg[open]')) renderCodePrompt();
           return;
         }
+        await F.getUser().catch(() => null);
         const ok = await reloadAll();
         if (!ok) return;
         render(false);

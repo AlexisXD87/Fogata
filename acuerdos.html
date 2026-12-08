@@ -20,6 +20,7 @@
 <body>
   <div id="app-header"></div>
   <main id="main-content" class="ac-wrap">
+    <div class="doc-back-row" id="ac-back"></div>
     <h1>Acuerdos de la fogata</h1>
     <p class="ac-lead">Diez reglas breves para que el celular sume al diálogo y nunca distraiga la conversación del grupo.</p>
     <ol class="ac" id="ac-list"></ol>
@@ -40,6 +41,12 @@
       F.injectSprite();
       F.renderHeader('acuerdos');
       F.renderFooter();
+      function renderBack() {
+        const teacher = F.isTeacher();
+        F.$('#ac-back').innerHTML = `<a class="btn sm ghost" href="${teacher ? '/preparar.html' : '/index.html'}">${F.ic('back')} ${teacher ? 'Regresar a mis fogatas' : 'Regresar al inicio'}</a>`;
+      }
+      renderBack();
+      window.addEventListener('fogata:authchange', renderBack);
       const rules = [
         ['Con la pregunta', 'Todo lo que envíes responde a la pregunta del día.'],
         ['Di de dónde salió', 'Si usas un libro, foto o página, compártelo.'],

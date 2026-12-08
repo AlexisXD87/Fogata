@@ -223,11 +223,19 @@
           ${session.phase === 3 ? `
             <div class="gh"><h2>Síntesis colectiva</h2></div>
             <div class="board">
-              ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => `
+              ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => {
+                const txt = syn[k] || '';
+                const imgs = Array.isArray(syn?.media?.[k]) ? syn.media[k] : [];
+                return `
                 <div class="card" style="--c:${col}">
                   <div class="b-head"><span class="b-dot"></span><h3>${lbl}</h3></div>
-                  <p>${F.esc(syn[k]) || '<span class="muted">—</span>'}</p>
-                </div>`).join('')}
+                  <p>${txt ? F.linkify(txt) : (imgs.length ? '' : '<span class="muted">—</span>')}</p>
+                  ${imgs.length ? `
+                    <div class="board-media">
+                      ${imgs.map((url) => `<img src="${F.esc(url)}" alt="Foto de ${lbl}" data-syn-zoom="${F.esc(url)}">`).join('')}
+                    </div>` : ''}
+                </div>`;
+              }).join('')}
             </div>` : ''}
 
           ${(approved.length || session.phase >= 1) ? `
@@ -263,6 +271,16 @@
         F.$('#b-fs')?.addEventListener('click', () => {
           if (document.fullscreenElement) document.exitFullscreen?.();
           else document.documentElement.requestFullscreen?.();
+        });
+
+        F.$$('[data-syn-zoom]').forEach((img) => {
+          img.addEventListener('click', () => {
+            F.$('#dlg-b').innerHTML = `
+              <img src="${F.esc(img.dataset.synZoom)}" alt="Foto de la síntesis" style="max-height:74vh;border-radius:var(--r)">
+              <button type="button" class="btn pri" id="m-x">Cerrar</button>`;
+            F.$('#m-x').onclick = () => dlg.close();
+            dlg.showModal();
+          });
         });
 
         F.$$('[data-focus]').forEach((card) => {

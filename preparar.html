@@ -51,6 +51,7 @@
       let authTab = 'login';
       let authMsg = null;
       let authBusy = false;
+      let authDraft = { email: '', pass: '', name: '' };
       let authSettings = { google: false, email: true };
 
       let form = {
@@ -94,6 +95,9 @@
       function renderAuth() {
         showSidebar(false);
         main.innerHTML = `
+          <div class="doc-back-row" style="max-width:480px;margin:0 auto -18px">
+            <a class="btn sm ghost" href="/index.html">${F.ic('back')} Regresar al inicio</a>
+          </div>
           <div class="card auth-card" style="text-align:left">
             <div style="text-align:center;display:grid;gap:8px;justify-items:center">
               <span class="logo" aria-hidden="true"></span>
@@ -112,11 +116,11 @@
               <form id="f-doc-login" style="display:grid;gap:12px">
                 <div>
                   <label class="f" for="dl-email">Correo electrónico</label>
-                  <input id="dl-email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+                  <input id="dl-email" type="email" autocomplete="email" placeholder="nombre@correo.com" value="${F.esc(authDraft.email)}" required>
                 </div>
                 <div>
                   <label class="f" for="dl-pass">Contraseña</label>
-                  <input id="dl-pass" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña" required>
+                  <input id="dl-pass" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña" value="${F.esc(authDraft.pass)}" required>
                 </div>
                 <button type="submit" class="btn pri lg full" ${authBusy ? 'disabled' : ''}>${authBusy ? 'Entrando...' : 'Iniciar sesión'}</button>
               </form>
@@ -124,15 +128,15 @@
               <form id="f-doc-signup" style="display:grid;gap:12px">
                 <div>
                   <label class="f" for="ds-name">Nombre completo</label>
-                  <input id="ds-name" type="text" maxlength="60" autocomplete="name" placeholder="Ej. Profr. Aldo Cabrera" required>
+                  <input id="ds-name" type="text" maxlength="60" autocomplete="name" placeholder="Ej. Profr. Aldo Cabrera" value="${F.esc(authDraft.name)}" required>
                 </div>
                 <div>
                   <label class="f" for="ds-email">Correo electrónico</label>
-                  <input id="ds-email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+                  <input id="ds-email" type="email" autocomplete="email" placeholder="nombre@correo.com" value="${F.esc(authDraft.email)}" required>
                 </div>
                 <div>
                   <label class="f" for="ds-pass">Contraseña</label>
-                  <input id="ds-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Mínimo 6 caracteres" required>
+                  <input id="ds-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Mínimo 6 caracteres" value="${F.esc(authDraft.pass)}" required>
                 </div>
                 <button type="submit" class="btn pri lg full" ${authBusy ? 'disabled' : ''}>${authBusy ? 'Creando cuenta...' : 'Crear cuenta docente'}</button>
               </form>
@@ -161,6 +165,8 @@
           if (authBusy) return;
           const email = e.target.querySelector('#dl-email').value.trim();
           const password = e.target.querySelector('#dl-pass').value;
+          authDraft.email = email;
+          authDraft.pass = password;
           authBusy = true;
           authMsg = null;
           renderAuth();
@@ -188,6 +194,9 @@
           const fullName = e.target.querySelector('#ds-name').value.trim();
           const email = e.target.querySelector('#ds-email').value.trim();
           const password = e.target.querySelector('#ds-pass').value;
+          authDraft.name = fullName;
+          authDraft.email = email;
+          authDraft.pass = password;
           authBusy = true;
           authMsg = null;
           renderAuth();

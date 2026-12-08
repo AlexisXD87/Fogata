@@ -3,13 +3,42 @@
   'use strict';
 
   const cfg = window.FOGATA_CONFIG;
+
+  // Bloqueo en memoria por pestaña para evitar deadlocks de navigator.locks en Android Chrome / PWA
+  const authLockQueues = new Map();
+  async function inTabLock(name, _acquireTimeout, fn) {
+    const prev = authLockQueues.get(name) || Promise.resolve();
+    let release;
+    const next = new Promise((res) => { release = res; });
+    const chained = prev.then(() => next);
+    authLockQueues.set(name, chained);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (authLockQueues.get(name) === chained) authLockQueues.delete(name);
+    }
+  }
+
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true
+      detectSessionInUrl: true,
+      lock: inTabLock
     }
   });
+
+  function withTimeout(promise, ms, fallbackValue) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(fallbackValue), ms);
+      })
+    ]).finally(() => clearTimeout(timer));
+  }
 
   // Registro PWA Service Worker
   if ('serviceWorker' in navigator) {
@@ -118,6 +147,7 @@
   let currentProfile = null;
   let currentNavActive = '';
   let authSettingsPromise = null;
+  let profileSyncInFlight = new Map();
 
   function getLocalHistory() {
     try {
@@ -185,7 +215,7 @@
   // Detectar qué proveedores están activos en Supabase (evita mostrar Google si está apagado)
   function getAuthSettings() {
     if (!authSettingsPromise) {
-      authSettingsPromise = fetch(`${cfg.supabaseUrl}/auth/v1/settings`, {
+      const req = fetch(`${cfg.supabaseUrl}/auth/v1/settings`, {
         headers: { apikey: cfg.supabaseKey }
       })
         .then((r) => (r.ok ? r.json() : null))
@@ -195,6 +225,7 @@
           autoconfirm: Boolean(d?.mailer_autoconfirm)
         }))
         .catch(() => ({ google: false, email: true, autoconfirm: false }));
+      authSettingsPromise = withTimeout(req, 3500, { google: false, email: true, autoconfirm: false });
     }
     return authSettingsPromise;
   }
@@ -211,43 +242,67 @@
     return err?.message || 'No se pudo completar la operación. Intenta de nuevo.';
   }
 
-  async function syncProfile(user, fallbackRole, fallbackName) {
+  async function syncProfile(user, fallbackRole, fallbackName, force = false) {
     if (!user) {
       currentProfile = null;
       return null;
     }
-    try {
-      const { data: existing } = await sb
-        .from('profiles')
-        .select('id, role, full_name')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (existing) {
-        currentProfile = existing;
-      } else {
-        const role = fallbackRole || (user.user_metadata?.role === 'teacher' ? 'teacher' : 'student');
-        const fullName = (fallbackName || user.user_metadata?.full_name || user.email?.split('@')[0] || '').trim();
-        const { data: inserted } = await sb
-          .from('profiles')
-          .upsert({ id: user.id, role, full_name: fullName, updated_at: new Date().toISOString() })
-          .select('id, role, full_name')
-          .single();
-        currentProfile = inserted || { id: user.id, role, full_name: fullName };
-      }
-
+    if (!force && currentProfile && currentProfile.id === user.id) {
       setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
-      if (currentProfile.role === 'student' && currentProfile.full_name && !getAlias()) {
-        setAlias(currentProfile.full_name.slice(0, 20));
-      }
-      return currentProfile;
-    } catch {
-      const role = fallbackRole || (user.user_metadata?.role === 'teacher' ? 'teacher' : 'student');
-      const fullName = (fallbackName || user.user_metadata?.full_name || user.email?.split('@')[0] || '').trim();
-      currentProfile = { id: user.id, role, full_name: fullName };
-      setRole(role === 'teacher' ? 'teacher' : 'student');
       return currentProfile;
     }
+    if (!force && profileSyncInFlight.has(user.id)) {
+      return profileSyncInFlight.get(user.id);
+    }
+
+    const fallbackProfile = () => {
+      const role = fallbackRole || (user.user_metadata?.role === 'teacher' ? 'teacher' : 'student');
+      const fullName = (fallbackName || user.user_metadata?.full_name || user.email?.split('@')[0] || '').trim();
+      return { id: user.id, role, full_name: fullName };
+    };
+
+    const task = (async () => {
+      try {
+        const res = await withTimeout(
+          sb.from('profiles').select('id, role, full_name').eq('id', user.id).maybeSingle(),
+          4500,
+          { data: null, timedOut: true }
+        );
+
+        if (res?.data) {
+          currentProfile = res.data;
+        } else if (res?.timedOut) {
+          currentProfile = fallbackProfile();
+        } else {
+          const fb = fallbackProfile();
+          const up = await withTimeout(
+            sb
+              .from('profiles')
+              .upsert({ id: user.id, role: fb.role, full_name: fb.full_name, updated_at: new Date().toISOString() })
+              .select('id, role, full_name')
+              .single(),
+            4500,
+            { data: null }
+          );
+          currentProfile = up?.data || fb;
+        }
+
+        setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
+        if (currentProfile.role === 'student' && currentProfile.full_name && !getAlias()) {
+          setAlias(currentProfile.full_name.slice(0, 20));
+        }
+        return currentProfile;
+      } catch {
+        currentProfile = fallbackProfile();
+        setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
+        return currentProfile;
+      } finally {
+        profileSyncInFlight.delete(user.id);
+      }
+    })();
+
+    profileSyncInFlight.set(user.id, task);
+    return task;
   }
 
   // Identificador de dispositivo local y alias del estudiante
@@ -306,11 +361,48 @@
 
   function extractUrl(text) {
     if (!text) return '';
-    const m = String(text).match(/(https?:\/\/[^\s]+|www\.[^\s]+)/i);
+    const m = String(text).match(/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/i);
     if (!m) return '';
     let u = m[1].replace(/[.,;!?)]+$/, '');
     if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
     return u;
+  }
+
+  function extractAllUrls(text) {
+    if (!text) return [];
+    const seen = new Set();
+    const out = [];
+    const re = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+    let m;
+    while ((m = re.exec(String(text))) !== null) {
+      let u = m[1].replace(/[.,;!?)]+$/, '');
+      if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+      if (!seen.has(u)) {
+        seen.add(u);
+        out.push(u);
+      }
+    }
+    return out;
+  }
+
+  function linkify(text) {
+    const raw = String(text ?? '');
+    if (!raw) return '';
+    const re = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      out += esc(raw.slice(last, m.index));
+      const full = m[0];
+      const trimmed = full.replace(/[.,;!?)]+$/, '');
+      const trail = full.slice(trimmed.length);
+      const href = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      out += `<a class="inline-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(trimmed)}</a>${esc(trail)}`;
+      last = m.index + full.length;
+    }
+    out += esc(raw.slice(last));
+    return out;
   }
 
   function niceHost(url) {
@@ -419,8 +511,8 @@
   // Auth Email/Password + Google (cuando esté activo)
   async function getUser() {
     try {
-      const { data: sessData } = await sb.auth.getSession();
-      const sessUser = sessData?.session?.user || null;
+      const res = await withTimeout(sb.auth.getSession(), 4000, { data: { session: null } });
+      const sessUser = res?.data?.session?.user || null;
       currentUser = sessUser;
       if (currentUser) {
         await syncProfile(currentUser);
@@ -437,8 +529,9 @@
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     currentUser = data.user;
-    const profile = await syncProfile(currentUser);
+    const profile = await syncProfile(currentUser, null, null, true);
     drawHeader();
+    window.dispatchEvent(new CustomEvent('fogata:authchange'));
     return { user: currentUser, profile };
   }
 
@@ -457,8 +550,9 @@
     if (error) throw error;
     if (data.session && data.user) {
       currentUser = data.user;
-      const profile = await syncProfile(currentUser, cleanRole, cleanName);
+      const profile = await syncProfile(currentUser, cleanRole, cleanName, true);
       drawHeader();
+      window.dispatchEvent(new CustomEvent('fogata:authchange'));
       return { user: currentUser, profile, needsConfirm: false };
     }
     return { user: data.user, profile: null, needsConfirm: true };
@@ -481,12 +575,14 @@
   }
 
   async function signOut() {
-    try { await sb.auth.signOut(); } catch {}
+    try { await withTimeout(sb.auth.signOut(), 3500, null); } catch {}
     currentUser = null;
     currentProfile = null;
+    profileSyncInFlight.clear();
     setRole('student');
     setLastRoom('');
     if (currentNavActive) drawHeader();
+    else window.dispatchEvent(new CustomEvent('fogata:authchange'));
   }
 
   // Operaciones de sesión
@@ -648,6 +744,7 @@
 <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></symbol>
 <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
 </defs></svg>`;
 
   function injectSprite() {
@@ -673,15 +770,47 @@
     return dlg;
   }
 
-  async function openLoginModal(opts = {}) {
+  function openLoginModal(opts = {}) {
     const dlg = ensureAuthDialog();
     const body = $('#auth-dlg-body', dlg);
-    const settings = await getAuthSettings();
 
+    let settings = { google: false, email: true };
     let tab = typeof opts === 'string' ? (opts === 'signup' ? 'signup' : 'login') : (opts.tab || 'login');
     let signupRole = (typeof opts === 'object' && opts.role === 'teacher') ? 'teacher' : 'student';
     let feedback = null; // { type: 'err' | 'ok', text: '' }
     let busy = false;
+    let draft = { lEmail: '', lPass: '', sName: '', sEmail: '', sPass: '' };
+
+    function captureDraft() {
+      const le = $('#l-email', body); if (le) draft.lEmail = le.value;
+      const lp = $('#l-pass', body); if (lp) draft.lPass = lp.value;
+      const sn = $('#s-name', body); if (sn) draft.sName = sn.value;
+      const se = $('#s-email', body); if (se) draft.sEmail = se.value;
+      const sp = $('#s-pass', body); if (sp) draft.sPass = sp.value;
+    }
+
+    function setBusyUi(isBusy) {
+      busy = isBusy;
+      const lBtn = $('#l-submit', body);
+      if (lBtn) {
+        lBtn.disabled = isBusy;
+        lBtn.textContent = isBusy ? 'Entrando...' : 'Iniciar sesión';
+      }
+      const sBtn = $('#s-submit', body);
+      if (sBtn) {
+        sBtn.disabled = isBusy;
+        sBtn.textContent = isBusy ? 'Creando cuenta...' : (signupRole === 'teacher' ? 'Crear cuenta docente' : 'Crear cuenta de estudiante');
+      }
+    }
+
+    function setFeedbackUi(fb) {
+      feedback = fb;
+      const slot = $('#auth-fb-slot', body);
+      if (!slot) return;
+      slot.innerHTML = fb
+        ? `<div class="auth-msg ${fb.type}" role="${fb.type === 'err' ? 'alert' : 'status'}">${esc(fb.text)}</div>`
+        : '';
+    }
 
     function paint() {
       body.innerHTML = `
@@ -695,27 +824,27 @@
           <button type="button" role="tab" data-tab="signup" aria-selected="${tab === 'signup'}">Crear cuenta</button>
         </div>
 
-        ${feedback ? `<div class="auth-msg ${feedback.type}" role="${feedback.type === 'err' ? 'alert' : 'status'}">${esc(feedback.text)}</div>` : ''}
+        <div id="auth-fb-slot">${feedback ? `<div class="auth-msg ${feedback.type}" role="${feedback.type === 'err' ? 'alert' : 'status'}">${esc(feedback.text)}</div>` : ''}</div>
 
         ${tab === 'login' ? `
           <form id="f-auth-login" style="display:grid;gap:12px">
             <div>
               <label class="f" for="l-email">Correo electrónico</label>
-              <input id="l-email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+              <input id="l-email" type="email" autocomplete="email" placeholder="nombre@correo.com" value="${esc(draft.lEmail)}" required>
             </div>
             <div>
               <label class="f" for="l-pass">Contraseña</label>
-              <input id="l-pass" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña" required>
+              <input id="l-pass" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña" value="${esc(draft.lPass)}" required>
             </div>
             <button type="submit" class="btn pri full" id="l-submit" ${busy ? 'disabled' : ''}>
               ${busy ? 'Entrando...' : 'Iniciar sesión'}
             </button>
           </form>
 
-          ${settings.google ? `
+          <div id="auth-google-slot">${settings.google ? `
             <div class="auth-divider">o</div>
             <button type="button" class="btn google full" id="m-btn-google">${googleIconSvg()} Continuar con Google</button>
-          ` : ''}
+          ` : ''}</div>
 
           <div class="auth-quick">
             <span class="auth-quick-lbl">O entra sin crear cuenta</span>
@@ -743,15 +872,15 @@
             </div>
             <div>
               <label class="f" for="s-name">Nombre</label>
-              <input id="s-name" type="text" maxlength="60" autocomplete="name" placeholder="${signupRole === 'teacher' ? 'Ej. Profr. Aldo Cabrera' : 'Ej. Sofía Méndez'}" required>
+              <input id="s-name" type="text" maxlength="60" autocomplete="name" placeholder="${signupRole === 'teacher' ? 'Ej. Profr. Aldo Cabrera' : 'Ej. Sofía Méndez'}" value="${esc(draft.sName)}" required>
             </div>
             <div>
               <label class="f" for="s-email">Correo electrónico</label>
-              <input id="s-email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+              <input id="s-email" type="email" autocomplete="email" placeholder="nombre@correo.com" value="${esc(draft.sEmail)}" required>
             </div>
             <div>
               <label class="f" for="s-pass">Contraseña</label>
-              <input id="s-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Mínimo 6 caracteres" required>
+              <input id="s-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Mínimo 6 caracteres" value="${esc(draft.sPass)}" required>
             </div>
             <button type="submit" class="btn pri full" id="s-submit" ${busy ? 'disabled' : ''}>
               ${busy ? 'Creando cuenta...' : (signupRole === 'teacher' ? 'Crear cuenta docente' : 'Crear cuenta de estudiante')}
@@ -764,6 +893,7 @@
 
       $$('[data-tab]', body).forEach((btn) => {
         btn.onclick = () => {
+          captureDraft();
           tab = btn.dataset.tab;
           feedback = null;
           paint();
@@ -772,6 +902,7 @@
 
       $$('[data-srole]', body).forEach((btn) => {
         btn.onclick = () => {
+          captureDraft();
           signupRole = btn.dataset.srole;
           paint();
         };
@@ -780,45 +911,45 @@
       $('#f-auth-login', body)?.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (busy) return;
-        const email = $('#l-email', body).value.trim();
-        const password = $('#l-pass', body).value;
-        busy = true;
-        feedback = null;
-        paint();
+        captureDraft();
+        const email = draft.lEmail.trim();
+        const password = draft.lPass;
+        setBusyUi(true);
+        setFeedbackUi(null);
         try {
           const { profile } = await signInWithEmail(email, password);
+          setBusyUi(false);
           dlg.close();
-          if (profile?.role === 'teacher') {
+          if (profile?.role === 'teacher' && opts.stayOnPage !== true) {
             window.location.href = '/preparar.html';
           } else {
             toast(`Hola, ${getDisplayName()}`);
             window.dispatchEvent(new CustomEvent('fogata:authchange'));
           }
         } catch (err) {
-          busy = false;
-          feedback = { type: 'err', text: authErrorText(err) };
-          paint();
+          setBusyUi(false);
+          setFeedbackUi({ type: 'err', text: authErrorText(err) });
         }
       });
 
       $('#f-auth-signup', body)?.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (busy) return;
-        const fullName = $('#s-name', body).value.trim();
-        const email = $('#s-email', body).value.trim();
-        const password = $('#s-pass', body).value;
+        captureDraft();
+        const fullName = draft.sName.trim();
+        const email = draft.sEmail.trim();
+        const password = draft.sPass;
         if (!fullName) {
-          feedback = { type: 'err', text: 'Escribe tu nombre.' };
-          paint();
+          setFeedbackUi({ type: 'err', text: 'Escribe tu nombre.' });
           return;
         }
-        busy = true;
-        feedback = null;
-        paint();
+        setBusyUi(true);
+        setFeedbackUi(null);
         try {
           const res = await signUpWithEmail({ email, password, fullName, role: signupRole });
-          busy = false;
+          setBusyUi(false);
           if (res.needsConfirm) {
+            draft.lEmail = email;
             feedback = {
               type: 'ok',
               text: `Cuenta creada para ${email}. Revisa tu correo (y carpeta de spam) para confirmar tu cuenta y luego inicia sesión.`
@@ -827,7 +958,7 @@
             paint();
           } else {
             dlg.close();
-            if (signupRole === 'teacher') {
+            if (signupRole === 'teacher' && opts.stayOnPage !== true) {
               window.location.href = '/preparar.html';
             } else {
               toast(`Bienvenido, ${fullName}`);
@@ -835,20 +966,12 @@
             }
           }
         } catch (err) {
-          busy = false;
-          feedback = { type: 'err', text: authErrorText(err) };
-          paint();
+          setBusyUi(false);
+          setFeedbackUi({ type: 'err', text: authErrorText(err) });
         }
       });
 
-      $('#m-btn-google', body)?.addEventListener('click', async () => {
-        try {
-          await signInWithGoogle('/preparar.html');
-        } catch (err) {
-          feedback = { type: 'err', text: authErrorText(err) };
-          paint();
-        }
-      });
+      bindGoogleBtn();
 
       $('#m-btn-quick', body)?.addEventListener('click', () => {
         setRole('teacher');
@@ -857,8 +980,30 @@
       });
     }
 
+    function bindGoogleBtn() {
+      $('#m-btn-google', body)?.addEventListener('click', async () => {
+        try {
+          await signInWithGoogle('/preparar.html');
+        } catch (err) {
+          setFeedbackUi({ type: 'err', text: authErrorText(err) });
+        }
+      });
+    }
+
     paint();
     if (!dlg.open) dlg.showModal();
+
+    // Cargar proveedores en segundo plano sin bloquear la apertura del modal
+    getAuthSettings().then((s) => {
+      settings = s || settings;
+      if (settings.google && dlg.open && tab === 'login') {
+        const gSlot = $('#auth-google-slot', body);
+        if (gSlot && !gSlot.children.length) {
+          gSlot.innerHTML = `<div class="auth-divider">o</div><button type="button" class="btn google full" id="m-btn-google">${googleIconSvg()} Continuar con Google</button>`;
+          bindGoogleBtn();
+        }
+      }
+    }).catch(() => {});
   }
 
   // Instalación PWA (descargar app en celular o computadora)
@@ -1048,11 +1193,31 @@
 
   // Sidebar compartida del espacio docente (Accesos + Historial) y menú móvil
   const SB_COLLAPSE_KEY = 'fogata-sb-collapsed-v1';
+  const SB_WIDTH_KEY = 'fogata-sb-width-v1';
+  const SB_MIN_W = 232;
+  const SB_MAX_W = 460;
+  const SB_DEFAULT_W = 288;
   let sidebarDrawerOpen = false;
   let mobileNavOpen = false;
   let sidebarCollapsed = false;
   try { sidebarCollapsed = localStorage.getItem(SB_COLLAPSE_KEY) === '1'; } catch {}
   let sidebarDeleteDlg = null;
+
+  function applySidebarWidth(w, persist = false) {
+    const clamped = Math.max(SB_MIN_W, Math.min(SB_MAX_W, Math.round(w)));
+    document.documentElement.style.setProperty('--sb-w', `${clamped}px`);
+    if (persist) {
+      try { localStorage.setItem(SB_WIDTH_KEY, String(clamped)); } catch {}
+    }
+    return clamped;
+  }
+
+  try {
+    const savedW = Number(localStorage.getItem(SB_WIDTH_KEY));
+    if (savedW >= SB_MIN_W && savedW <= SB_MAX_W) {
+      applySidebarWidth(savedW, false);
+    }
+  } catch {}
 
   function isDesktopSidebar() {
     return window.innerWidth > 1024;
@@ -1235,8 +1400,8 @@
                     <p class="t-sb-q">${esc(s.question || 'Sin pregunta')}</p>
                   </a>
                   <div class="t-sb-item-acts">
-                    <a class="t-sb-icbtn" href="${screenUrl(s.code)}" target="_blank" rel="noopener" title="Proyectar sala ${esc(s.code)}" aria-label="Proyectar sala ${esc(s.code)}">${ic('screen')}</a>
-                    <button type="button" class="t-sb-icbtn danger" data-sb-del="${esc(s.code)}" title="Eliminar sala ${esc(s.code)}" aria-label="Eliminar sala ${esc(s.code)}">${ic('trash')}</button>
+                    <a class="t-sb-act" href="${screenUrl(s.code)}" target="_blank" rel="noopener">${ic('screen')}<span>Proyectar</span></a>
+                    <button type="button" class="t-sb-act danger" data-sb-del="${esc(s.code)}">${ic('trash')}<span>Eliminar</span></button>
                   </div>
                 </div>`;
             }).join('') : `
@@ -1263,7 +1428,42 @@
             </div>
           </div>
           <button type="button" class="btn sm danger full" id="sb-signout">${ic('logout')} Cerrar sesión</button>
-        </div>`;
+        </div>
+        <div class="t-sb-resizer" id="sb-resizer" role="separator" aria-orientation="vertical" aria-label="Arrastrar para cambiar el ancho del menú lateral" title="Arrastra para ajustar el ancho · Doble clic para restablecer"></div>`;
+
+      // Redimensionado arrastrable de la sidebar en PC
+      const resizer = $('#sb-resizer', slot);
+      if (resizer) {
+        resizer.addEventListener('pointerdown', (e) => {
+          if (!isDesktopSidebar() || e.button !== 0) return;
+          e.preventDefault();
+          const startX = e.clientX;
+          const startW = slot.getBoundingClientRect().width || SB_DEFAULT_W;
+          let latestW = startW;
+          document.body.classList.add('sb-resizing');
+          resizer.classList.add('dragging');
+          resizer.setPointerCapture?.(e.pointerId);
+
+          const onMove = (ev) => {
+            latestW = applySidebarWidth(startW + (ev.clientX - startX), false);
+          };
+          const onUp = () => {
+            document.body.classList.remove('sb-resizing');
+            resizer.classList.remove('dragging');
+            applySidebarWidth(latestW, true);
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        });
+        resizer.addEventListener('dblclick', () => {
+          if (!isDesktopSidebar()) return;
+          applySidebarWidth(SB_DEFAULT_W, true);
+        });
+      }
 
       $('#sb-close', slot)?.addEventListener('click', () => setSidebarOpen(false));
       $('#sb-mk-acc', slot)?.addEventListener('click', () => {
@@ -1440,7 +1640,6 @@
       <span class="logo" aria-hidden="true"></span>
       <span class="brand-txt">
         <b><span class="brand-full">La pantalla como fogata</span><span class="brand-short">Fogata</span></b>
-        <small>ENS «Profr. José E. Medrano R.»</small>
       </span>
     </a>
     <nav class="nav" aria-label="Navegación principal">
@@ -1457,8 +1656,7 @@
         <a class="m-nav-brand" href="${brandHref}">
           <span class="logo" aria-hidden="true"></span>
           <span>
-            <b>Fogata</b>
-            <small>INNOVA ENSECH 2026</small>
+            <b>La pantalla como fogata</b>
           </span>
         </a>
         <button type="button" class="btn sm ghost m-nav-close" id="m-nav-close" aria-label="Cerrar menú">${ic('x')}</button>
@@ -1536,6 +1734,36 @@
   let headerScrollBound = false;
   let authSyncBound = false;
 
+  function initAuthSync() {
+    if (authSyncBound) return;
+    authSyncBound = true;
+    sb.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user || null;
+      const prevId = currentUser?.id || null;
+      currentUser = u;
+      if (!u) {
+        currentProfile = null;
+        if (prevId) {
+          if (currentNavActive) drawHeader();
+          else window.dispatchEvent(new CustomEvent('fogata:authchange'));
+        }
+        return;
+      }
+      if (prevId !== u.id) {
+        if (currentNavActive) drawHeader();
+        else window.dispatchEvent(new CustomEvent('fogata:authchange'));
+      }
+      if (!currentProfile || currentProfile.id !== u.id) {
+        setTimeout(() => {
+          syncProfile(u).then(() => {
+            if (currentNavActive) drawHeader();
+            else window.dispatchEvent(new CustomEvent('fogata:authchange'));
+          }).catch(() => {});
+        }, 0);
+      }
+    });
+  }
+
   function renderHeader(active) {
     currentNavActive = active;
     drawHeader();
@@ -1564,48 +1792,249 @@
       });
     }
 
-    if (!authSyncBound) {
-      authSyncBound = true;
-      sb.auth.onAuthStateChange((_event, session) => {
-        const u = session?.user || null;
-        const prevId = currentUser?.id || null;
-        currentUser = u;
-        if (!u) {
-          currentProfile = null;
-          if (prevId) drawHeader();
-          return;
-        }
-        // Pintar de inmediato con metadata y sincronizar perfil fuera del lock de Supabase Auth
-        if (prevId !== u.id) drawHeader();
-        setTimeout(() => {
-          syncProfile(u).then(() => drawHeader()).catch(() => {});
-        }, 0);
-      });
+    initAuthSync();
+  }
+
+  // Modal informativo y legal para el pie de página (Quiénes somos, Misión/Visión/Valores, Términos, Privacidad)
+  const INFO_PAGES = {
+    about: {
+      title: 'Quiénes somos',
+      body: `
+        <p><strong>La pantalla como fogata</strong> es una iniciativa educativa creada por <strong>Luisa Fernanda Mendoza Armendáriz</strong> y <strong>Aldo Cabrera Corral</strong> en Chihuahua, diseñada para transformar el celular dentro del aula en un puente hacia la conversación grupal.</p>
+        <p>En lugar de competir con las pantallas individuales, reunimos las ideas, enlaces y fotografías de las y los estudiantes en una pantalla central moderada por el docente, promoviendo la escucha activa, el diálogo respetuoso y el aprendizaje basado en evidencias.</p>
+      `
+    },
+    mission: {
+      title: 'Misión, visión y valores',
+      body: `
+        <h3>Misión</h3>
+        <p>Facilitar espacios de diálogo participativo en el aula donde la tecnología móvil sume evidencias y voces diversas sin desplazar la conversación presencial.</p>
+        <h3>Visión</h3>
+        <p>Consolidar una herramienta escolar accesible, ligera y segura que cualquier docente y grupo pueda usar desde su navegador o aplicación en segundos para enriquecer sus sesiones de clase.</p>
+        <h3>Valores</h3>
+        <ul>
+          <li><strong>Respeto y escucha:</strong> se dialogan las ideas y evidencias, nunca se ataca a las personas.</li>
+          <li><strong>Inclusión:</strong> todas y todos participan, con o sin dispositivo personal.</li>
+          <li><strong>Claridad y foco:</strong> pausas conscientes para conversar cara a cara sin distracciones.</li>
+          <li><strong>Cuidado de la comunidad:</strong> moderación docente en vivo y respeto a la privacidad estudiantil.</li>
+        </ul>
+      `
+    },
+    terms: {
+      title: 'Términos y condiciones',
+      body: `
+        <p>Al utilizar <strong>La pantalla como fogata</strong> aceptas emplear la plataforma exclusivamente con fines educativos y de colaboración en el aula, conforme a los acuerdos escolares vigentes y al Acuerdo SEP 09/09/26 sobre el uso pedagógico responsable de dispositivos móviles.</p>
+        <ul>
+          <li><strong>Uso responsable:</strong> los envíos (texto, enlaces y fotografías) deben relacionarse con la actividad académica y abstenerse de incluir contenido ofensivo, ilegal o datos personales sensibles de terceros.</li>
+          <li><strong>Moderación docente:</strong> el docente titular de cada sala controla los tiempos, la apertura o cierre de envíos y qué aportaciones se muestran en la pantalla central.</li>
+          <li><strong>Propiedad y eliminación:</strong> el docente puede descargar el resumen de su sesión o eliminar sus salas y contenidos en cualquier momento.</li>
+        </ul>
+      `
+    },
+    privacy: {
+      title: 'Aviso de privacidad',
+      body: `
+        <p>En <strong>La pantalla como fogata</strong> cuidamos los datos de docentes y estudiantes aplicando un enfoque de mínima recolección:</p>
+        <ul>
+          <li><strong>Participación sin registro obligatorio:</strong> los estudiantes pueden entrar únicamente con el código de sala y un nombre o iniciales visibles dentro de la clase.</li>
+          <li><strong>Cuentas opcionales:</strong> si decides crear una cuenta, solo resguardamos tu nombre, correo electrónico y rol (docente o estudiante) para autenticarte y guardar tu historial de sesiones.</li>
+          <li><strong>Contenidos de la sesión:</strong> las ideas, enlaces, fotografías y reflexiones enviadas se muestran exclusivamente dentro de la sala correspondiente y se borran al eliminar la fogata.</li>
+          <li><strong>Sin rastreo publicitario:</strong> no vendemos, cedemos ni compartimos información con terceros con fines comerciales.</li>
+        </ul>
+      `
     }
+  };
+
+  function ensureInfoDialog() {
+    let dlg = $('#info-legal-dlg');
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog');
+    dlg.id = 'info-legal-dlg';
+    dlg.className = 'info-dlg';
+    dlg.setAttribute('aria-labelledby', 'info-dlg-title');
+    dlg.innerHTML = `<div class="dlg-left" id="info-dlg-body"></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    return dlg;
+  }
+
+  function openInfoModal(sectionKey) {
+    const info = INFO_PAGES[sectionKey];
+    if (!info) return;
+    const dlg = ensureInfoDialog();
+    const body = $('#info-dlg-body', dlg);
+    body.innerHTML = `
+      <div class="dlg-head">
+        <h2 id="info-dlg-title">${esc(info.title)}</h2>
+        <button type="button" class="btn sm ghost" id="info-close" aria-label="Cerrar">${ic('x')}</button>
+      </div>
+      <div class="info-prose">${info.body}</div>
+      <div class="acts" style="justify-content:flex-end;margin-top:4px">
+        <button type="button" class="btn pri" id="info-ok">Entendido</button>
+      </div>`;
+    $('#info-close', body).onclick = () => dlg.close();
+    $('#info-ok', body).onclick = () => dlg.close();
+    if (!dlg.open) dlg.showModal();
   }
 
   function renderFooter() {
     const slot = $('#app-footer');
     if (!slot) return;
+    const installed = isAppInstalled();
     slot.innerHTML = `<footer class="foot">
   <div class="wrap">
-    <div class="foot-id">
-      <span class="logo" aria-hidden="true"></span>
-      <div class="foot-txt">
-        <b>La pantalla como fogata — INNOVA ENSECH 2026</b>
-        <span>Luisa Fernanda Mendoza Armendáriz y Aldo Cabrera Corral</span>
-        <span>Escuela Normal Superior «Profr. José E. Medrano R.», Chihuahua. Uso pedagógico conforme al Acuerdo SEP 09/09/26.</span>
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <span class="logo" aria-hidden="true"></span>
+        <div class="foot-txt">
+          <b>La pantalla como fogata</b>
+          <span>Espacio colaborativo para dialogar con evidencias en el aula.</span>
+        </div>
+      </div>
+
+      <div class="foot-col">
+        <h3>Plataforma</h3>
+        <a href="/index.html">Inicio</a>
+        <a href="/estudiante.html">Participar</a>
+        <a href="/acuerdos.html">Acuerdos</a>
+        ${!installed ? `<button type="button" class="foot-link-btn" id="foot-install">${ic('download')} Instalar app</button>` : ''}
+      </div>
+
+      <div class="foot-col">
+        <h3>Proyecto</h3>
+        <button type="button" class="foot-link-btn" data-info="about">Quiénes somos</button>
+        <button type="button" class="foot-link-btn" data-info="mission">Misión, visión y valores</button>
+      </div>
+
+      <div class="foot-col">
+        <h3>Legal</h3>
+        <button type="button" class="foot-link-btn" data-info="terms">Términos y condiciones</button>
+        <button type="button" class="foot-link-btn" data-info="privacy">Aviso de privacidad</button>
       </div>
     </div>
-    <div class="foot-links">
-      <a href="/index.html">Inicio</a>
-      <a href="/estudiante.html">Participar</a>
-      <a href="/acuerdos.html">Acuerdos</a>
-      <button type="button" class="foot-link-btn" id="foot-install">${ic('download')} Instalar app</button>
+
+    <div class="foot-bottom">
+      <span>© 2026 La pantalla como fogata</span>
+      <span>Uso pedagógico responsable en el aula</span>
     </div>
   </div>
 </footer>`;
     $('#foot-install', slot)?.addEventListener('click', () => triggerInstall());
+    $$('[data-info]', slot).forEach((btn) => {
+      btn.addEventListener('click', () => openInfoModal(btn.dataset.info));
+    });
+  }
+
+  // En móvil/PWA, evitar el menú contextual nativo de enlaces/compartir al tocar elementos de la interfaz
+  document.addEventListener('contextmenu', (e) => {
+    const target = e.target;
+    if (target && target.closest && target.closest('input, textarea, [contenteditable="true"]')) {
+      return;
+    }
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || isAppInstalled();
+    if (isTouch) {
+      e.preventDefault();
+    }
+  });
+
+  // Pull-to-refresh táctil SOLO en la página de Inicio (index.html)
+  function initHomePullToRefresh() {
+    if (!document.documentElement.classList.contains('page-home')) return;
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
+    if (!isTouch) return;
+
+    let indicator = $('#ptr-indicator');
+    if (!indicator) {
+      indicator = document.createElement('div');
+      indicator.id = 'ptr-indicator';
+      indicator.className = 'ptr-indicator';
+      indicator.setAttribute('aria-hidden', 'true');
+      indicator.innerHTML = `<span class="ptr-ic">${ic('reset')}</span><span class="ptr-txt">Desliza para actualizar</span>`;
+      document.body.appendChild(indicator);
+    }
+
+    const THRESHOLD = 68;
+    const MAX_PULL = 110;
+    let startX = 0;
+    let startY = 0;
+    let pulling = false;
+    let pulled = 0;
+    let refreshing = false;
+
+    function resetIndicator() {
+      pulling = false;
+      pulled = 0;
+      indicator.classList.remove('active', 'ready', 'loading');
+      indicator.style.transform = '';
+      indicator.style.opacity = '';
+    }
+
+    window.addEventListener('touchstart', (e) => {
+      if (refreshing || e.touches.length !== 1) return;
+      if (window.scrollY > 2) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (document.body.classList.contains('m-nav-open') || document.body.classList.contains('sb-open')) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('input, textarea, select')) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      pulling = true;
+      pulled = 0;
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!pulling || refreshing || e.touches.length !== 1) return;
+      if (window.scrollY > 2) {
+        resetIndicator();
+        return;
+      }
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (dy <= 6) {
+        if (dy < -6) resetIndicator();
+        return;
+      }
+      if (Math.abs(dx) > Math.abs(dy) * 0.9) {
+        resetIndicator();
+        return;
+      }
+      pulled = Math.min(MAX_PULL, dy * 0.55);
+      const progress = Math.min(1, pulled / THRESHOLD);
+      indicator.classList.add('active');
+      indicator.classList.toggle('ready', pulled >= THRESHOLD);
+      indicator.style.transform = `translate(-50%, ${Math.round(pulled - 44)}px)`;
+      indicator.style.opacity = String(Math.min(1, progress * 1.15));
+      const icEl = $('.ptr-ic', indicator);
+      if (icEl) icEl.style.transform = `rotate(${Math.round(progress * 200)}deg)`;
+      const txtEl = $('.ptr-txt', indicator);
+      if (txtEl) txtEl.textContent = pulled >= THRESHOLD ? 'Suelta para actualizar' : 'Desliza para actualizar';
+    }, { passive: true });
+
+    window.addEventListener('touchend', () => {
+      if (!pulling || refreshing) return;
+      if (pulled >= THRESHOLD) {
+        refreshing = true;
+        pulling = false;
+        indicator.classList.add('active', 'ready', 'loading');
+        indicator.style.transform = 'translate(-50%, 16px)';
+        indicator.style.opacity = '1';
+        const txtEl = $('.ptr-txt', indicator);
+        if (txtEl) txtEl.textContent = 'Actualizando...';
+        setTimeout(() => window.location.reload(), 220);
+      } else {
+        resetIndicator();
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchcancel', () => {
+      if (!refreshing) resetIndicator();
+    }, { passive: true });
+  }
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initHomePullToRefresh);
+  } else {
+    initHomePullToRefresh();
   }
 
   function initReveal() {
@@ -1667,6 +2096,8 @@
     teacherUrl,
     qrSvg,
     extractUrl,
+    extractAllUrls,
+    linkify,
     niceHost,
     inferResourceType,
     uploadPhoto,
@@ -1678,6 +2109,8 @@
     signInWithGoogle,
     signOut,
     openLoginModal,
+    openInfoModal,
+    initAuthSync,
     fetchSessionByCode,
     fetchRoomData,
     createSession,

@@ -80,13 +80,67 @@
 
       function readSynthesisFromDom() {
         if (!session) return {};
-        const syn = Object.assign({}, session.synthesis || {});
+        const prev = session.synthesis || {};
+        const syn = Object.assign({}, prev);
+        if (prev.media && typeof prev.media === 'object') {
+          syn.media = Object.assign({}, prev.media);
+        }
         const fields = F.$$('[data-r]', main);
         if (fields.length) {
           fields.forEach((el) => { syn[el.dataset.r] = el.value; });
           session.synthesis = syn;
         }
         return syn;
+      }
+
+      function getSynthMedia(syn, key) {
+        const list = syn?.media?.[key];
+        return Array.isArray(list) ? list : [];
+      }
+
+      function renderSynthLinksHtml(text) {
+        const urls = F.extractAllUrls(text);
+        if (!urls.length) return '';
+        return urls.map((u) =>
+          `<a class="link-chip" href="${F.esc(u)}" target="_blank" rel="noopener noreferrer">${F.ic('link')} ${F.esc(F.niceHost(u))}</a>`
+        ).join('');
+      }
+
+      async function attachSynthImage(fieldKey, file) {
+        if (!session || !file) return;
+        setSynthStatus('Subiendo foto...');
+        try {
+          const url = await F.uploadPhoto(session.code, file);
+          const syn = readSynthesisFromDom();
+          const media = Object.assign({}, syn.media || {});
+          const list = Array.isArray(media[fieldKey]) ? [...media[fieldKey]] : [];
+          list.push(url);
+          media[fieldKey] = list;
+          syn.media = media;
+          session.synthesis = syn;
+          synthDirty = true;
+          render(true);
+          await saveSynthesis();
+          F.toast('Foto adjuntada a la síntesis');
+        } catch (err) {
+          console.error(err);
+          setSynthStatus('Error al subir foto');
+          F.toast('No se pudo subir la foto. Intenta de nuevo.');
+        }
+      }
+
+      async function removeSynthImage(fieldKey, idx) {
+        if (!session) return;
+        const syn = readSynthesisFromDom();
+        const media = Object.assign({}, syn.media || {});
+        const list = Array.isArray(media[fieldKey]) ? [...media[fieldKey]] : [];
+        list.splice(idx, 1);
+        media[fieldKey] = list;
+        syn.media = media;
+        session.synthesis = syn;
+        synthDirty = true;
+        render(true);
+        await saveSynthesis();
       }
 
       function setSynthStatus(txt) {
@@ -225,7 +279,11 @@
           'SÍNTESIS COLECTIVA'
         ];
         const syn = s.synthesis || {};
-        F.SYNTHESIS_FIELDS.forEach(([k, lbl]) => L.push('', lbl + ':', syn[k] || '—'));
+        F.SYNTHESIS_FIELDS.forEach(([k, lbl]) => {
+          L.push('', lbl + ':', syn[k] || '—');
+          const imgs = getSynthMedia(syn, k);
+          imgs.forEach((u, i) => L.push(`   Foto ${i + 1}: ${u}`));
+        });
         L.push('', 'APORTACIONES EN PANTALLA');
         okItems.forEach((it, idx) => {
           L.push('', `${idx + 1}. [${it.kind}] (${it.alias}) ${it.content || it.title || '(Foto)'}`);
@@ -240,7 +298,7 @@
           if (t.highlight) L.push(`   Destacó: ${t.highlight}`);
           if (t.question) L.push(`   Duda: ${t.question}`);
         });
-        L.push('', '—', 'INNOVA ENSECH 2026 — ENS «Profr. José E. Medrano R.»');
+        L.push('', '—', 'La pantalla como fogata');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([L.join('\n')], { type: 'text/plain;charset=utf-8' }));
         a.download = `fogata-${s.code}.txt`;
@@ -260,10 +318,14 @@
 
         const pending = items.filter((i) => i.status === 'pend');
         const approved = items.filter((i) => i.status === 'ok');
+        const curMoment = F.MOMENTS[session.phase] || F.MOMENTS[0];
         const nextMoment = F.MOMENTS[session.phase + 1];
         const syn = session.synthesis || {};
 
         main.innerHTML = `
+          <div class="doc-back-row">
+            <a class="btn sm ghost" href="/preparar.html">${F.ic('back')} Regresar a mis fogatas</a>
+          </div>
           <div class="dh">
             <div>
               <div class="meta-row">
@@ -291,18 +353,37 @@
                       <span>${m.v}</span>
                     </button>`).join('')}
                 </div>
-                <div class="ctl">
-                  <b class="bigclk" data-clk="t">${F.fmtClock(F.timerLeft(session, 't'))}</b>
-                  <button type="button" class="btn pri" data-act="tm" data-k="t">${F.ic(session.timer_running ? 'pause' : 'play')} ${session.timer_running ? 'Pausar' : 'Iniciar'}</button>
-                  <button type="button" class="btn ghost" data-act="tr" data-k="t" aria-label="Reiniciar reloj">${F.ic('reset')}</button>
-                  <span class="sp"></span>
-                  <div class="oral">
-                    Turno <b data-clk="o">${F.fmtClock(F.timerLeft(session, 'o'))}</b>
-                    <button type="button" class="btn sm" data-act="tm" data-k="o" aria-label="${session.oral_running ? 'Pausar turno' : 'Iniciar turno'}">${F.ic(session.oral_running ? 'pause' : 'play')}</button>
-                    <button type="button" class="btn sm ghost" data-act="tr" data-k="o" aria-label="Reiniciar turno">${F.ic('reset')}</button>
+
+                <div class="timers-grid">
+                  <div class="timer-box ${session.timer_running ? 'is-running' : ''}">
+                    <div class="timer-head">
+                      <span>${F.ic('clock')} Tiempo del momento</span>
+                    </div>
+                    <div class="timer-body">
+                      <b class="bigclk" data-clk="t">${F.fmtClock(F.timerLeft(session, 't'))}</b>
+                      <div class="timer-acts">
+                        <button type="button" class="btn sm ${session.timer_running ? '' : 'pri'}" data-act="tm" data-k="t">${F.ic(session.timer_running ? 'pause' : 'play')} ${session.timer_running ? 'Pausar' : 'Iniciar'}</button>
+                        <button type="button" class="btn sm ghost" data-act="tr" data-k="t" title="Reiniciar reloj" aria-label="Reiniciar reloj">${F.ic('reset')}</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="timer-box ${session.oral_running ? 'is-running' : ''}">
+                    <div class="timer-head">
+                      <span>${F.ic('chats')} Turno de palabra</span>
+                    </div>
+                    <div class="timer-body">
+                      <b class="bigclk" data-clk="o">${F.fmtClock(F.timerLeft(session, 'o'))}</b>
+                      <div class="timer-acts">
+                        <button type="button" class="btn sm ${session.oral_running ? 'pri' : ''}" data-act="tm" data-k="o">${F.ic(session.oral_running ? 'pause' : 'play')} ${session.oral_running ? 'Pausar' : 'Iniciar'}</button>
+                        <button type="button" class="btn sm ghost" data-act="tr" data-k="o" title="Reiniciar turno" aria-label="Reiniciar turno">${F.ic('reset')}</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;margin-top:16px">
+
+                <div class="phase-foot">
+                  <span class="phase-hint"><b>Paso ${session.phase + 1} de 5</b> · ${F.esc(curMoment.a)}</span>
                   ${nextMoment
                     ? `<button type="button" class="btn gold" data-act="phase" data-v="${session.phase + 1}">Siguiente: ${nextMoment.v} ${F.ic('arrow')}</button>`
                     : `<button type="button" class="btn gold" data-act="export">${F.ic('download')} Descargar resumen</button>`}
@@ -311,7 +392,7 @@
 
               <section class="send-toggle" aria-label="Control de envíos">
                 <button type="button" class="a" data-act="pause" data-v="0" aria-pressed="${!session.paused}">${F.ic('unlock')} Envíos abiertos</button>
-                <button type="button" class="b" data-act="pause" data-v="1" aria-pressed="${session.paused}">${F.ic('pause')} Pausa (sin celulares)</button>
+                <button type="button" class="b" data-act="pause" data-v="1" aria-pressed="${session.paused}">${F.ic('lock')} Cerrar envíos</button>
               </section>
 
               <section>
@@ -355,12 +436,33 @@
 
             <div class="col">
               <section class="card pad">
-                <div class="sh"><h2>Síntesis en vivo</h2><span class="muted" id="synth-status" style="font-size:var(--text-xs)">Se proyecta en el paso 4</span></div>
-                ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => `
+                <div class="sh"><h2>Síntesis en vivo</h2><span class="muted" id="synth-status" style="font-size:var(--text-xs)">Texto, enlaces y fotos · Paso 4</span></div>
+                ${F.SYNTHESIS_FIELDS.map(([k, lbl, col]) => {
+                  const imgs = getSynthMedia(syn, k);
+                  const linksHtml = renderSynthLinksHtml(syn[k] || '');
+                  return `
                   <div class="rf" style="--c:${col}">
-                    <label for="r-${k}"><span class="rf-dot"></span>${lbl}</label>
-                    <textarea id="r-${k}" data-r="${k}" placeholder="Escribe aquí...">${F.esc(syn[k] || '')}</textarea>
-                  </div>`).join('')}
+                    <div class="rf-head">
+                      <label for="r-${k}"><span class="rf-dot"></span>${lbl}</label>
+                      <div class="rf-tools">
+                        <label class="rf-tool" for="rf-file-${k}" title="Adjuntar imagen a ${lbl}">
+                          ${F.ic('image')}<span>Adjuntar foto</span>
+                        </label>
+                        <input type="file" id="rf-file-${k}" data-rf-file="${k}" accept="image/*" hidden>
+                      </div>
+                    </div>
+                    <textarea id="r-${k}" data-r="${k}" placeholder="Escribe ideas, pega enlaces (https://...) o pega una imagen...">${F.esc(syn[k] || '')}</textarea>
+                    <div class="rf-links" id="rf-links-${k}" ${linksHtml ? '' : 'hidden'}>${linksHtml}</div>
+                    ${imgs.length ? `
+                      <div class="rf-media-grid">
+                        ${imgs.map((url, idx) => `
+                          <div class="rf-thumb">
+                            <img src="${F.esc(url)}" alt="Foto adjunta en ${lbl}" data-act="zoom" data-url="${F.esc(url)}">
+                            <button type="button" class="rf-thumb-rm" data-act="rm-syn-img" data-k="${k}" data-v="${idx}" aria-label="Quitar foto">${F.ic('x')}</button>
+                          </div>`).join('')}
+                      </div>` : ''}
+                  </div>`;
+                }).join('')}
               </section>
 
               <section>
@@ -435,6 +537,34 @@
           case 'focus':
             patchSession({ focus_item_id: session.focus_item_id === id ? null : id });
             break;
+          case 'rm-syn-img':
+            removeSynthImage(k, Number(v));
+            break;
+        }
+      });
+
+      document.addEventListener('change', (e) => {
+        const inp = e.target;
+        if (!inp?.dataset?.rfFile || !session) return;
+        const file = inp.files?.[0];
+        inp.value = '';
+        if (file) attachSynthImage(inp.dataset.rfFile, file);
+      });
+
+      document.addEventListener('paste', (e) => {
+        const t = e.target;
+        if (!t?.dataset?.r || !session) return;
+        const itemsClip = e.clipboardData?.items;
+        if (!itemsClip) return;
+        for (const item of itemsClip) {
+          if (item.type && item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              attachSynthImage(t.dataset.r, file);
+              return;
+            }
+          }
         }
       });
 
@@ -444,6 +574,12 @@
         const syn = Object.assign({}, session.synthesis || {});
         syn[t.dataset.r] = t.value;
         session.synthesis = syn;
+        const linksEl = F.$(`#rf-links-${t.dataset.r}`);
+        if (linksEl) {
+          const html = renderSynthLinksHtml(t.value);
+          linksEl.innerHTML = html;
+          linksEl.hidden = !html;
+        }
         synthDirty = true;
         synthSeq++;
         setSynthStatus('Guardando...');
