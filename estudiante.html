@@ -10,6 +10,9 @@
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body class="student-page">
@@ -67,18 +70,25 @@
       let sending = false;
 
       function renderCodePrompt(errorMsg = '') {
+        const u = F.getCurrentUser();
+        const studentName = u ? F.getDisplayName() : '';
         root.innerHTML = `
           <div style="margin:auto 0;padding:20px 0">
             <form class="card pad" id="f-code" style="display:grid;gap:14px;text-align:center">
               <span class="logo" style="height:60px;margin:0 auto" aria-hidden="true"></span>
               <h1>Entrar a la fogata</h1>
-              <p class="muted">Escribe el código que aparece en la pantalla del salón.</p>
+              <p class="muted">${studentName ? `Hola, ${F.esc(studentName)}. Escribe el código de la sala.` : 'Escribe el código que aparece en la pantalla del salón.'}</p>
               <label class="f" for="in-code" style="text-align:left;margin-bottom:-6px">Código de sala</label>
               <input id="in-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" value="${F.esc(code)}"
                 style="text-align:center;font-size:1.55rem;font-weight:700;letter-spacing:.2em" required>
               ${errorMsg ? `<p role="alert" style="color:var(--red);font-weight:600;font-size:var(--text-sm)">${F.esc(errorMsg)}</p>` : ''}
               <button class="btn pri lg full" type="submit">Entrar ${F.ic('arrow')}</button>
-              <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
+              <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--line)">
+                ${u
+                  ? `<button type="button" class="btn ghost sm" id="b-st-out">${F.ic('logout')} Salir de mi cuenta</button>`
+                  : `<button type="button" class="btn ghost sm" id="b-st-acc">${F.ic('user')} Crear cuenta o iniciar sesión</button>`}
+                <a class="btn ghost sm" href="/index.html">Volver al inicio</a>
+              </div>
             </form>
           </div>`;
 
@@ -87,6 +97,11 @@
           const c = F.$('#in-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (!c) return;
           window.location.href = `/estudiante.html?s=${encodeURIComponent(c)}`;
+        });
+        F.$('#b-st-acc')?.addEventListener('click', () => F.openLoginModal({ tab: 'signup', role: 'student' }));
+        F.$('#b-st-out')?.addEventListener('click', async () => {
+          await F.signOut();
+          renderCodePrompt();
         });
       }
 
@@ -415,8 +430,10 @@
       }
 
       async function boot() {
+        await F.getUser().catch(() => null);
         if (!code) {
           renderCodePrompt();
+          window.addEventListener('fogata:authchange', () => { if (!code) renderCodePrompt(); });
           return;
         }
         const ok = await reloadAll();

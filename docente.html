@@ -10,6 +10,9 @@
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -384,11 +387,11 @@
               <div class="card auth-card">
                 <span class="logo" aria-hidden="true"></span>
                 <h1>Acceso docente</h1>
-                <p class="muted">Inicia sesión con la cuenta de Google que creó la sala <b>${F.esc(session.code)}</b>.</p>
-                <button type="button" class="btn google lg full" id="btn-own-g">${F.googleIconSvg()} Continuar con Google</button>
+                <p class="muted">Inicia sesión con la cuenta docente que creó la sala <b>${F.esc(session.code)}</b>.</p>
+                <button type="button" class="btn pri lg full" id="btn-own-login">${F.ic('user')} Iniciar sesión</button>
                 <a class="btn full" href="/pantalla.html?s=${encodeURIComponent(session.code)}">Solo ver pantalla</a>
               </div>`;
-            F.$('#btn-own-g').onclick = () => F.signInWithGoogle(`/docente.html?s=${encodeURIComponent(session.code)}`);
+            F.$('#btn-own-login').onclick = () => F.openLoginModal({ tab: 'login' });
             return;
           }
         }

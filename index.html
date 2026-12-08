@@ -10,6 +10,9 @@
   <meta name="apple-mobile-web-app-title" content="Fogata">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -38,7 +41,7 @@
           </form>
 
           <div class="hero-actions" id="hero-actions"></div>
-          <p class="hero-note">Los estudiantes participan sin crear cuenta y guardan el teléfono en cuanto comienza la charla grupal.</p>
+          <p class="hero-note">Los estudiantes pueden entrar directo con el código de sala o crear una cuenta opcional para guardar su nombre.</p>
         </div>
 
         <div class="diag-card">
@@ -92,14 +95,21 @@
           box.innerHTML = `
             <a class="btn gold lg" href="/preparar.html">${F.ic('sliders')} Ir a mis fogatas</a>
             <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
+        } else if (F.getCurrentUser()) {
+          box.innerHTML = `
+            <a class="btn line lg" href="/estudiante.html">${F.ic('phone')} Participar en sala</a>
+            <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
         } else {
           box.innerHTML = `
             <button type="button" class="btn line lg" id="btn-hero-login">${F.ic('user')} Iniciar sesión</button>
+            <button type="button" class="btn line lg" id="btn-hero-signup">Crear cuenta</button>
             <a class="btn line lg" href="/acuerdos.html">Ver acuerdos</a>`;
-          F.$('#btn-hero-login')?.addEventListener('click', () => F.openLoginModal(''));
+          F.$('#btn-hero-login')?.addEventListener('click', () => F.openLoginModal({ tab: 'login' }));
+          F.$('#btn-hero-signup')?.addEventListener('click', () => F.openLoginModal({ tab: 'signup', role: 'student' }));
         }
       }
       renderHeroActions();
+      window.addEventListener('fogata:authchange', renderHeroActions);
 
       // Diagrama interactivo del círculo alrededor de la pantalla
       const cx = 210, cy = 205, R = 148;

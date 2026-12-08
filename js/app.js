@@ -1,4 +1,4 @@
-/* La pantalla como fogata — Motor compartido (Auth Google, Rol Docente/Estudiante, Realtime, Storage, QR y PWA) */
+/* La pantalla como fogata — Motor compartido (Auth Email/Google, Perfiles por Rol, Realtime, Storage, QR y PWA) */
 (function () {
   'use strict';
 
@@ -18,7 +18,7 @@
     });
   }
 
-  // Constantes pedagógicas (lenguaje claro, sin clichés)
+  // Constantes pedagógicas
   const MOMENTS = [
     {
       v: 'Inicio',
@@ -107,14 +107,16 @@
     el.textContent = msg;
     el.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('on'), 3400);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 3600);
   }
 
-  // Gestión de rol (Docente vs Estudiante) y sala activa
+  // Gestión de rol, perfil y sala activa
   const ROLE_KEY = 'fogata-role-v4';
   const ROOM_KEY = 'fogata-last-room-v4';
   let currentUser = null;
+  let currentProfile = null;
   let currentNavActive = '';
+  let authSettingsPromise = null;
 
   function getRole() {
     try { return localStorage.getItem(ROLE_KEY) === 'teacher' ? 'teacher' : 'student'; } catch { return 'student'; }
@@ -134,8 +136,88 @@
       else localStorage.removeItem(ROOM_KEY);
     } catch {}
   }
-  function isTeacher(user = currentUser) {
-    return Boolean(user) || getRole() === 'teacher';
+
+  function isTeacher(user = currentUser, profile = currentProfile) {
+    if (user) {
+      if (profile?.role) return profile.role === 'teacher';
+      return user.user_metadata?.role === 'teacher';
+    }
+    return getRole() === 'teacher';
+  }
+
+  function getDisplayName(user = currentUser, profile = currentProfile) {
+    if (profile?.full_name) return profile.full_name;
+    if (user?.user_metadata?.full_name) return user.user_metadata.full_name;
+    if (user?.email) return user.email.split('@')[0];
+    return isTeacher(user, profile) ? 'Docente' : 'Estudiante';
+  }
+
+  // Detectar qué proveedores están activos en Supabase (evita mostrar Google si está apagado)
+  function getAuthSettings() {
+    if (!authSettingsPromise) {
+      authSettingsPromise = fetch(`${cfg.supabaseUrl}/auth/v1/settings`, {
+        headers: { apikey: cfg.supabaseKey }
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => ({
+          google: Boolean(d?.external?.google),
+          email: d?.external?.email !== false,
+          autoconfirm: Boolean(d?.mailer_autoconfirm)
+        }))
+        .catch(() => ({ google: false, email: true, autoconfirm: false }));
+    }
+    return authSettingsPromise;
+  }
+
+  function authErrorText(err) {
+    const msg = String(err?.message || err || '').toLowerCase();
+    if (msg.includes('invalid login credentials')) return 'Correo o contraseña incorrectos.';
+    if (msg.includes('email not confirmed')) return 'Aún no confirmas tu correo. Revisa tu bandeja de entrada (o spam) y abre el enlace.';
+    if (msg.includes('user already registered') || msg.includes('already been registered')) return 'Ese correo ya tiene cuenta. Inicia sesión con tu contraseña.';
+    if (msg.includes('password') && (msg.includes('6') || msg.includes('short') || msg.includes('length'))) return 'La contraseña debe tener al menos 6 caracteres.';
+    if (msg.includes('valid email') || msg.includes('invalid email')) return 'Escribe un correo electrónico válido.';
+    if (msg.includes('rate limit') || msg.includes('too many')) return 'Demasiados intentos seguidos. Espera un minuto e intenta de nuevo.';
+    if (msg.includes('unsupported provider') || msg.includes('not enabled')) return 'El acceso con Google aún no está activado en Supabase. Usa tu correo y contraseña.';
+    return err?.message || 'No se pudo completar la operación. Intenta de nuevo.';
+  }
+
+  async function syncProfile(user, fallbackRole, fallbackName) {
+    if (!user) {
+      currentProfile = null;
+      return null;
+    }
+    try {
+      const { data: existing } = await sb
+        .from('profiles')
+        .select('id, role, full_name')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (existing) {
+        currentProfile = existing;
+      } else {
+        const role = fallbackRole || (user.user_metadata?.role === 'teacher' ? 'teacher' : 'student');
+        const fullName = (fallbackName || user.user_metadata?.full_name || user.email?.split('@')[0] || '').trim();
+        const { data: inserted } = await sb
+          .from('profiles')
+          .upsert({ id: user.id, role, full_name: fullName, updated_at: new Date().toISOString() })
+          .select('id, role, full_name')
+          .single();
+        currentProfile = inserted || { id: user.id, role, full_name: fullName };
+      }
+
+      setRole(currentProfile.role === 'teacher' ? 'teacher' : 'student');
+      if (currentProfile.role === 'student' && currentProfile.full_name && !getAlias()) {
+        setAlias(currentProfile.full_name.slice(0, 20));
+      }
+      return currentProfile;
+    } catch {
+      const role = fallbackRole || (user.user_metadata?.role === 'teacher' ? 'teacher' : 'student');
+      const fullName = (fallbackName || user.user_metadata?.full_name || user.email?.split('@')[0] || '').trim();
+      currentProfile = { id: user.id, role, full_name: fullName };
+      setRole(role === 'teacher' ? 'teacher' : 'student');
+      return currentProfile;
+    }
   }
 
   // Identificador de dispositivo local y alias del estudiante
@@ -160,7 +242,6 @@
     try { localStorage.setItem('fogata-alias-v3', v); } catch {}
   }
 
-  // Código de sala de 5 dígitos
   function randomCode() {
     return String(Math.floor(10000 + Math.random() * 90000));
   }
@@ -193,7 +274,6 @@
     }
   }
 
-  // Detectar enlaces automáticamente
   function extractUrl(text) {
     if (!text) return '';
     const m = String(text).match(/(https?:\/\/[^\s]+|www\.[^\s]+)/i);
@@ -240,8 +320,7 @@
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(bmp, 0, 0, width, height);
+      canvas.getContext('2d').drawImage(bmp, 0, 0, width, height);
       bmp.close?.();
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
       if (blob && blob.size > 0) return { blob, ext: 'jpg', type: 'image/jpeg' };
@@ -307,15 +386,54 @@
     return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   }
 
-  // Auth Google
+  // Auth Email/Password + Google (cuando esté activo)
   async function getUser() {
     const { data } = await sb.auth.getUser();
     currentUser = data?.user || null;
-    if (currentUser) setRole('teacher');
+    if (currentUser) {
+      await syncProfile(currentUser);
+    } else {
+      currentProfile = null;
+    }
     return currentUser;
   }
 
+  async function signInWithEmail(email, password) {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    currentUser = data.user;
+    const profile = await syncProfile(currentUser);
+    drawHeader();
+    return { user: currentUser, profile };
+  }
+
+  async function signUpWithEmail({ email, password, fullName, role }) {
+    const cleanRole = role === 'teacher' ? 'teacher' : 'student';
+    const cleanName = fullName.trim();
+    const redirectPath = cleanRole === 'teacher' ? '/preparar.html' : '/estudiante.html';
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: cleanName, role: cleanRole },
+        emailRedirectTo: `${window.location.origin}${redirectPath}`
+      }
+    });
+    if (error) throw error;
+    if (data.session && data.user) {
+      currentUser = data.user;
+      const profile = await syncProfile(currentUser, cleanRole, cleanName);
+      drawHeader();
+      return { user: currentUser, profile, needsConfirm: false };
+    }
+    return { user: data.user, profile: null, needsConfirm: true };
+  }
+
   async function signInWithGoogle(redirectPath = '/preparar.html') {
+    const settings = await getAuthSettings();
+    if (!settings.google) {
+      throw new Error('unsupported provider');
+    }
     setRole('teacher');
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
@@ -330,6 +448,7 @@
   async function signOut() {
     try { await sb.auth.signOut(); } catch {}
     currentUser = null;
+    currentProfile = null;
     setRole('student');
     setLastRoom('');
     if (currentNavActive) drawHeader();
@@ -502,7 +621,7 @@
     return `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.5l6.2 5.2C41.1 35.4 44 30.2 44 24c0-1.2-.1-2.4-.4-3.5z"/></svg>`;
   }
 
-  // Modal nativo <dialog> de Iniciar sesión con selección explícita de rol
+  // Modal nativo <dialog> de Iniciar sesión y Crear cuenta (Docente o Estudiante)
   function ensureAuthDialog() {
     let dlg = $('#auth-role-dlg');
     if (dlg) return dlg;
@@ -515,74 +634,180 @@
     return dlg;
   }
 
-  function openLoginModal(initialRole = '') {
+  async function openLoginModal(opts = {}) {
     const dlg = ensureAuthDialog();
     const body = $('#auth-dlg-body', dlg);
-    let chosen = initialRole;
+    const settings = await getAuthSettings();
+
+    let tab = typeof opts === 'string' ? (opts === 'signup' ? 'signup' : 'login') : (opts.tab || 'login');
+    let signupRole = (typeof opts === 'object' && opts.role === 'teacher') ? 'teacher' : 'student';
+    let feedback = null; // { type: 'err' | 'ok', text: '' }
+    let busy = false;
 
     function paint() {
       body.innerHTML = `
         <div class="dlg-head">
-          <h2 id="auth-dlg-title">Iniciar sesión</h2>
+          <h2 id="auth-dlg-title">${tab === 'signup' ? 'Crear cuenta' : 'Iniciar sesión'}</h2>
           <button type="button" class="btn sm ghost" id="auth-close" aria-label="Cerrar">${ic('x')}</button>
         </div>
-        <p class="muted" style="font-size:var(--text-sm)">Elige cómo entras para adaptar la navegación y tus herramientas.</p>
 
-        <div class="role-grid" role="group" aria-label="Tipo de acceso">
-          <button type="button" class="role-opt" data-pick="student" aria-pressed="${chosen === 'student'}">
-            ${ic('phone')}
-            <b>Soy estudiante</b>
-            <span>Entras directo con el código de sala, sin crear cuenta.</span>
-          </button>
-          <button type="button" class="role-opt" data-pick="teacher" aria-pressed="${chosen === 'teacher'}">
-            ${ic('sliders')}
-            <b>Soy docente</b>
-            <span>Accedes a la vista docente completa para crear y moderar fogatas.</span>
-          </button>
+        <div class="auth-tabs" role="tablist" aria-label="Modo de acceso">
+          <button type="button" role="tab" data-tab="login" aria-selected="${tab === 'login'}">Iniciar sesión</button>
+          <button type="button" role="tab" data-tab="signup" aria-selected="${tab === 'signup'}">Crear cuenta</button>
         </div>
 
-        ${chosen === 'student' ? `
-          <form class="role-panel" id="f-modal-stu" autocomplete="off">
-            <label class="f" for="modal-room-code">Código de sala</label>
-            <input id="modal-room-code" type="tel" inputmode="numeric" maxlength="6" placeholder="Ej. 48291" required>
-            <button class="btn pri full" type="submit">Entrar a la sala ${ic('arrow')}</button>
-          </form>
-        ` : ''}
+        ${feedback ? `<div class="auth-msg ${feedback.type}" role="${feedback.type === 'err' ? 'alert' : 'status'}">${esc(feedback.text)}</div>` : ''}
 
-        ${chosen === 'teacher' ? `
-          <div class="role-panel">
-            <p style="font-size:var(--text-sm);color:var(--ink)">Al entrar como docente se activa tu espacio para crear fogatas, moderar envíos y proyectar en pantalla.</p>
+        ${tab === 'login' ? `
+          <form id="f-auth-login" style="display:grid;gap:12px">
+            <div>
+              <label class="f" for="l-email">Correo electrónico</label>
+              <input id="l-email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+            </div>
+            <div>
+              <label class="f" for="l-pass">Contraseña</label>
+              <input id="l-pass" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña" required>
+            </div>
+            <button type="submit" class="btn pri full" id="l-submit" ${busy ? 'disabled' : ''}>
+              ${busy ? 'Entrando...' : 'Iniciar sesión'}
+            </button>
+          </form>
+
+          ${settings.google ? `
+            <div class="auth-divider">o</div>
             <button type="button" class="btn google full" id="m-btn-google">${googleIconSvg()} Continuar con Google</button>
-            <div class="auth-divider">o prueba inmediata</div>
-            <button type="button" class="btn pri full" id="m-btn-quick">${ic('flame')} Entrar a la vista docente</button>
+          ` : ''}
+
+          <div class="auth-quick">
+            <span class="auth-quick-lbl">O entra sin crear cuenta</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <a class="btn sm" href="/estudiante.html">${ic('phone')} Con código</a>
+              <button type="button" class="btn sm" id="m-btn-quick">${ic('sliders')} Probar docente</button>
+            </div>
           </div>
-        ` : ''}
+        ` : `
+          <form id="f-auth-signup" style="display:grid;gap:12px">
+            <div>
+              <span class="f" style="display:block;margin-bottom:6px;font-size:var(--text-sm);font-weight:600">¿Cuál es tu rol?</span>
+              <div class="role-grid" role="group" aria-label="Rol de cuenta">
+                <button type="button" class="role-opt" data-srole="student" aria-pressed="${signupRole === 'student'}">
+                  ${ic('phone')}
+                  <b>Soy estudiante</b>
+                  <span>Guarda tu nombre y participa con vista de estudiante.</span>
+                </button>
+                <button type="button" class="role-opt" data-srole="teacher" aria-pressed="${signupRole === 'teacher'}">
+                  ${ic('sliders')}
+                  <b>Soy docente</b>
+                  <span>Activa el panel docente completo y guarda tus fogatas.</span>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="f" for="s-name">Nombre</label>
+              <input id="s-name" type="text" maxlength="60" autocomplete="name" placeholder="${signupRole === 'teacher' ? 'Ej. Profr. Aldo Cabrera' : 'Ej. Sofía Méndez'}" required>
+            </div>
+            <div>
+              <label class="f" for="s-email">Correo electrónico</label>
+              <input id="s-email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+            </div>
+            <div>
+              <label class="f" for="s-pass">Contraseña</label>
+              <input id="s-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Mínimo 6 caracteres" required>
+            </div>
+            <button type="submit" class="btn pri full" id="s-submit" ${busy ? 'disabled' : ''}>
+              ${busy ? 'Creando cuenta...' : (signupRole === 'teacher' ? 'Crear cuenta docente' : 'Crear cuenta de estudiante')}
+            </button>
+          </form>
+        `}
       `;
 
       $('#auth-close', body).onclick = () => dlg.close();
 
-      $$('[data-pick]', body).forEach((btn) => {
+      $$('[data-tab]', body).forEach((btn) => {
         btn.onclick = () => {
-          chosen = btn.dataset.pick;
+          tab = btn.dataset.tab;
+          feedback = null;
           paint();
-          if (chosen === 'student') $('#modal-room-code', body)?.focus();
         };
       });
 
-      $('#f-modal-stu', body)?.addEventListener('submit', (e) => {
+      $$('[data-srole]', body).forEach((btn) => {
+        btn.onclick = () => {
+          signupRole = btn.dataset.srole;
+          paint();
+        };
+      });
+
+      $('#f-auth-login', body)?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const code = $('#modal-room-code', body).value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (!code) { toast('Escribe el código de sala'); return; }
-        setRole('student');
-        dlg.close();
-        window.location.href = `/estudiante.html?s=${encodeURIComponent(code)}`;
+        if (busy) return;
+        const email = $('#l-email', body).value.trim();
+        const password = $('#l-pass', body).value;
+        busy = true;
+        feedback = null;
+        paint();
+        try {
+          const { profile } = await signInWithEmail(email, password);
+          dlg.close();
+          if (profile?.role === 'teacher') {
+            window.location.href = '/preparar.html';
+          } else {
+            toast(`Hola, ${getDisplayName()}`);
+            window.dispatchEvent(new CustomEvent('fogata:authchange'));
+          }
+        } catch (err) {
+          busy = false;
+          feedback = { type: 'err', text: authErrorText(err) };
+          paint();
+        }
+      });
+
+      $('#f-auth-signup', body)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const fullName = $('#s-name', body).value.trim();
+        const email = $('#s-email', body).value.trim();
+        const password = $('#s-pass', body).value;
+        if (!fullName) {
+          feedback = { type: 'err', text: 'Escribe tu nombre.' };
+          paint();
+          return;
+        }
+        busy = true;
+        feedback = null;
+        paint();
+        try {
+          const res = await signUpWithEmail({ email, password, fullName, role: signupRole });
+          busy = false;
+          if (res.needsConfirm) {
+            feedback = {
+              type: 'ok',
+              text: `Cuenta creada para ${email}. Revisa tu correo (y carpeta de spam) para confirmar tu cuenta y luego inicia sesión.`
+            };
+            tab = 'login';
+            paint();
+          } else {
+            dlg.close();
+            if (signupRole === 'teacher') {
+              window.location.href = '/preparar.html';
+            } else {
+              toast(`Bienvenido, ${fullName}`);
+              window.dispatchEvent(new CustomEvent('fogata:authchange'));
+            }
+          }
+        } catch (err) {
+          busy = false;
+          feedback = { type: 'err', text: authErrorText(err) };
+          paint();
+        }
       });
 
       $('#m-btn-google', body)?.addEventListener('click', async () => {
         try {
           await signInWithGoogle('/preparar.html');
-        } catch {
-          toast('Google no está disponible en este momento. Usa el acceso rápido docente.');
+        } catch (err) {
+          feedback = { type: 'err', text: authErrorText(err) };
+          paint();
         }
       });
 
@@ -597,12 +822,13 @@
     if (!dlg.open) dlg.showModal();
   }
 
-  // Barra superior dinámica según rol (Estudiante/Visitante vs Docente completo)
+  // Barra superior dinámica según rol (Visitante / Estudiante con cuenta / Docente completo)
   function drawHeader() {
     const slot = $('#app-header');
     if (!slot) return;
 
-    const teacherMode = isTeacher(currentUser);
+    const teacherMode = isTeacher(currentUser, currentProfile);
+    const signedInStudent = Boolean(currentUser) && !teacherMode;
     const lastRoom = getLastRoom();
 
     let links;
@@ -621,23 +847,24 @@
       ];
     }
 
-    const displayName = currentUser
-      ? (currentUser.user_metadata?.full_name || currentUser.email || 'Docente')
-      : 'Docente';
+    const displayName = getDisplayName(currentUser, currentProfile);
     const avatar = currentUser?.user_metadata?.avatar_url;
     const initials = displayName.trim().slice(0, 2).toUpperCase();
 
-    const authHtml = teacherMode
-      ? `<div class="nav-auth">
-          <div class="teacher-chip" title="${esc(displayName)}">
-            <span class="av-sm">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials)}</span>
-            <span>${esc(displayName)}</span>
-          </div>
-          <button type="button" class="btn sm ghost" id="nav-signout" title="Cerrar vista docente">${ic('logout')} Salir</button>
-        </div>`
-      : `<div class="nav-auth">
-          <button type="button" class="btn sm pri" id="nav-signin">Iniciar sesión</button>
-        </div>`;
+    let authHtml;
+    if (teacherMode || signedInStudent) {
+      authHtml = `<div class="nav-auth">
+        <div class="user-chip ${signedInStudent ? 'stu' : ''}" title="${esc(displayName)}">
+          <span class="av-sm">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials)}</span>
+          <span>${esc(displayName)}</span>
+        </div>
+        <button type="button" class="btn sm ghost" id="nav-signout" title="Cerrar sesión">${ic('logout')} Salir</button>
+      </div>`;
+    } else {
+      authHtml = `<div class="nav-auth">
+        <button type="button" class="btn sm pri" id="nav-signin">Iniciar sesión</button>
+      </div>`;
+    }
 
     const brandHref = teacherMode ? '/preparar.html' : '/index.html';
 
@@ -659,7 +886,7 @@
   </div>
 </header>`;
 
-    $('#nav-signin', slot)?.addEventListener('click', () => openLoginModal(''));
+    $('#nav-signin', slot)?.addEventListener('click', () => openLoginModal({ tab: 'login' }));
     $('#nav-signout', slot)?.addEventListener('click', async () => {
       await signOut();
       window.location.href = '/index.html';
@@ -667,6 +894,7 @@
 
     const mainEl = $('main');
     if (mainEl && !mainEl.id) mainEl.id = 'main-content';
+    window.dispatchEvent(new CustomEvent('fogata:authchange'));
   }
 
   let headerScrollBound = false;
@@ -685,20 +913,21 @@
 
     if (!authSyncBound) {
       authSyncBound = true;
-      sb.auth.getSession().then(({ data }) => {
+      sb.auth.getSession().then(async ({ data }) => {
         const u = data?.session?.user || null;
         if (u && (!currentUser || currentUser.id !== u.id)) {
           currentUser = u;
-          setRole('teacher');
+          await syncProfile(u);
           drawHeader();
         }
       }).catch(() => {});
 
-      sb.auth.onAuthStateChange((_event, session) => {
+      sb.auth.onAuthStateChange(async (_event, session) => {
         const u = session?.user || null;
         const changed = (currentUser?.id || null) !== (u?.id || null);
         currentUser = u;
-        if (u) setRole('teacher');
+        if (u) await syncProfile(u);
+        else currentProfile = null;
         if (changed) drawHeader();
       });
     }
@@ -726,7 +955,6 @@
 </footer>`;
   }
 
-  // Revelado progresivo suave respetando prefers-reduced-motion
   function initReveal() {
     const els = $$('[data-reveal]');
     if (!els.length) return;
@@ -759,6 +987,11 @@
     getRole,
     setRole,
     isTeacher,
+    getDisplayName,
+    getProfile: () => currentProfile,
+    getCurrentUser: () => currentUser,
+    getAuthSettings,
+    authErrorText,
     getLastRoom,
     setLastRoom,
     getDeviceId,
@@ -776,6 +1009,8 @@
     timerLeft,
     fmtClock,
     getUser,
+    signInWithEmail,
+    signUpWithEmail,
     signInWithGoogle,
     signOut,
     openLoginModal,
