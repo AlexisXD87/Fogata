@@ -155,13 +155,14 @@
       }
 
       function evCard(i, interactive = true) {
-        return `<article class="ev ${i.kind === 'Aportación' ? 'ap' : 'co'}" ${interactive ? `data-focus="${i.id}" tabindex="0" role="button" aria-label="Ampliar envío de ${F.esc(i.alias)}"` : ''}>
+        const isShort = !i.image_url && (i.content || '').trim().length > 0 && (i.content || '').trim().length <= 90;
+        return `<article class="ev ${i.kind === 'Aportación' ? 'ap' : 'co'}${isShort ? ' ev-short' : ''}" ${interactive ? `data-focus="${i.id}" tabindex="0" role="button" aria-label="Ampliar envío de ${F.esc(i.alias)}"` : ''}>
           <div class="ev-h">
             <span class="tag ${i.kind === 'Aportación' ? 'ap' : 'co'}">${F.esc(i.kind)}</span>
             <span class="ev-who">${F.esc(i.alias)}</span>
           </div>
           ${i.image_url ? `<img class="ev-img" src="${F.esc(i.image_url)}" alt="Foto enviada por ${F.esc(i.alias)}">` : ''}
-          ${i.content ? `<p class="ev-txt">${F.esc(i.content)}</p>` : ''}
+          ${i.content ? `<p class="ev-txt">${F.linkify(i.content)}</p>` : ''}
           ${i.link_url ? `<a class="ev-link" href="${F.esc(i.link_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${F.ic('link')} ${F.esc(F.niceHost(i.link_url))}</a>` : ''}
           ${i.source ? `<p class="ev-src">Fuente: ${F.esc(i.source)}</p>` : ''}
         </article>`;
@@ -255,7 +256,7 @@
           ${(approved.length || session.phase >= 1) ? `
             <div class="gh"><h2>En la fogata</h2><span>${approved.length} aprobada${approved.length === 1 ? '' : 's'}</span></div>
             ${approved.length
-              ? `<div class="ev-grid">${approved.map((i) => evCard(i, true)).join('')}</div>`
+              ? `<div class="ev-grid${approved.length >= 4 ? ' masonry' : ''}">${approved.map((i) => evCard(i, true)).join('')}</div>`
               : `<div class="empty">${F.ic('flame')}Esperando las primeras ideas y fotos del grupo...</div>`}` : ''}
 
           <div class="scr-tools">
