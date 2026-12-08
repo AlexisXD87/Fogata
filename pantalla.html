@@ -50,6 +50,7 @@
       const code = F.getRoomCodeFromUrl();
 
       async function renderSelector() {
+        document.title = 'Proyector — La pantalla como fogata';
         F.renderHeader('pantalla');
         const user = await F.getUser();
         const teacher = F.isTeacher();
@@ -102,7 +103,7 @@
                             </div>
                           </div>
                           <div class="acts">
-                            <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank" rel="noopener">${F.ic('screen')} Proyectar</a>
+                            <a class="btn pri sm" href="/pantalla.html?s=${encodeURIComponent(s.code)}" target="_blank" rel="noopener">${F.ic('screen')} Abrir pantalla</a>
                             <a class="btn sm" href="/docente.html?s=${encodeURIComponent(s.code)}">Panel</a>
                           </div>
                         </div>`).join('')}
@@ -190,6 +191,7 @@
 
       function render() {
         if (!session) return;
+        document.title = `Pantalla · Sala ${session.code} — La pantalla como fogata`;
         const m = F.MOMENTS[session.phase] || F.MOMENTS[0];
         const approved = items.filter((i) => i.status === 'ok');
         const totalSent = items.filter((i) => i.status !== 'dc').length;
